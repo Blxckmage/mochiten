@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 
-import { type Game } from "../../data/interfaces";
+import { type Game } from "../../../shared/game";
 import { getWindNameTranslated, nextWind } from "../../lib/hand";
 import { useDb } from "../../providers/DbProvider";
 import Button from "../Button";

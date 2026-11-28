@@ -5,6 +5,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { HiArrowLeft, HiArrowRight, HiArrowUp } from "react-icons/hi";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
+import { DefaultSettings, type ScoreSettings } from "../../shared/game";
 import Button from "../components/Button";
 import TileButton from "../components/calculator/TileButton";
 import CircleButton from "../components/CircleButton";
@@ -20,7 +21,6 @@ import {
 import Tiles from "../components/Tiles";
 import Toggle from "../components/Toggle";
 import { calculateHanFu, type TileCode, TilesBySuit } from "../lib/hand";
-import { DefaultSettings, type ScoreSettings } from "../lib/settings";
 import {
   referenceToYaku,
   type Yaku,

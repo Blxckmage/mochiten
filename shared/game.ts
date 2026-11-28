@@ -1,3 +1,8 @@
+/**
+ * Wind numbers, in order of East, South, West, North.
+ */
+export type Wind = "1" | "2" | "3" | "4";
+
 export interface ScoreSettings {
   noYakuFu: boolean;
   noYakuDora: boolean;
@@ -37,3 +42,16 @@ export const DefaultSettings: ScoreSettings = {
   disabledYaku: [],
   enabledLocalYaku: [],
 };
+
+export interface Game {
+  bottomWind: Wind;
+  round: number;
+  roundWind: Wind;
+  repeats: number;
+  scores: number[];
+  riichiSticks: number;
+  riichi: boolean[];
+  settings: ScoreSettings;
+}
+
+export type PartialGame = Partial<Game> & { settings: Partial<ScoreSettings> };

@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { HiHashtag, HiMinus, HiPlus } from "react-icons/hi";
 
-import { type Game } from "../../data/interfaces";
+import { type Game } from "../../../shared/game";
 import { nextWind } from "../../lib/hand";
 import { useDb } from "../../providers/DbProvider";
 import Button from "../Button";

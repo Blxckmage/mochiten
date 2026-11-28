@@ -1,4 +1,5 @@
-import { nextWind, type Wind } from "../../lib/hand";
+import { type Wind } from "../../../shared/game";
+import { nextWind } from "../../lib/hand";
 import TileButton from "./TileButton";
 
 export default function WindSelect({

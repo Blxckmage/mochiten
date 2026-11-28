@@ -1,4 +1,4 @@
-import { type Wind } from "./hand";
+import { type Wind } from "../../shared/game";
 
 export type CompassState = { t: "load"; id: string; oldScores?: number[] };
 

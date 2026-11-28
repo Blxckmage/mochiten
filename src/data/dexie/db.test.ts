@@ -1,0 +1,32 @@
+import "fake-indexeddb/auto";
+
+import { expect, it } from "vitest";
+
+import { DefaultSettings, type Game } from "../../../shared/game";
+import { none, some } from "../../lib/option";
+import { repository } from "./db";
+
+const game: Game = {
+  bottomWind: "2",
+  round: 2,
+  roundWind: "1",
+  repeats: 1,
+  scores: [25000, 25000, 25000, 25000],
+  riichiSticks: 1,
+  riichi: [true, false, false, false],
+  settings: DefaultSettings,
+};
+
+it("stores and returns a Game", async () => {
+  await repository.setGame("room-test", game);
+
+  const stored = await repository.getGame("room-test");
+
+  expect(stored).toEqual(some(game));
+});
+
+it("reports a missing Game as absent", async () => {
+  const stored = await repository.getGame("missing");
+
+  expect(stored).toEqual(none());
+});

@@ -1,9 +1,14 @@
 import Dexie, { type Table } from "dexie";
 import { useLiveQuery } from "dexie-react-hooks";
 
+import {
+  DefaultSettings,
+  type Game,
+  type PartialGame,
+  type ScoreSettings,
+} from "../../../shared/game";
 import { none, type Option, some } from "../../lib/option";
-import { DefaultSettings, type ScoreSettings } from "../../lib/settings";
-import { type Game, type IRepository, type PartialGame } from "../interfaces";
+import { type IRepository } from "../interfaces";
 
 type Game_ = Game & {
   id: string;

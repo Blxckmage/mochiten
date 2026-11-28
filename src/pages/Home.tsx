@@ -3,12 +3,12 @@ import { useTranslation } from "react-i18next";
 import { HiCog } from "react-icons/hi";
 import { useNavigate } from "react-router-dom";
 
+import { DefaultSettings } from "../../shared/game";
 import Button from "../components/Button";
 import CircleButton from "../components/CircleButton";
 import { NewCompassDialog } from "../components/home/NewCompassDialog";
 import PreferencesDialog from "../components/home/PreferencesDialog";
 import { HTrans } from "../components/text/Localized";
-import { DefaultSettings } from "../lib/settings";
 import { type CalculatorState, type CompassState } from "../lib/states";
 import { useDb } from "../providers/DbProvider";
 

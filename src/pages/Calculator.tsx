@@ -12,6 +12,7 @@ import {
 import { useLocation, useNavigate } from "react-router-dom";
 import { useImmer } from "use-immer";
 
+import { type Game, type ScoreSettings } from "../../shared/game";
 import Button from "../components/Button";
 import HanFu from "../components/calculator/HanFu";
 import PointsResult from "../components/calculator/PointsResult";
@@ -32,7 +33,6 @@ import { HTrans } from "../components/text/Localized";
 import Tiles from "../components/Tiles";
 import Toggle from "../components/Toggle";
 import ToggleOnOff from "../components/ToggleOnOff";
-import { type Game } from "../data/interfaces";
 import useLocalStorage from "../hooks/useLocalStorage";
 import { type Action, defaultAction } from "../lib/action";
 import {
@@ -47,7 +47,6 @@ import {
   sortTiles,
   type TileCode,
 } from "../lib/hand";
-import { type ScoreSettings } from "../lib/settings";
 import { type CalculatorState, type CompassState } from "../lib/states";
 import { replicate } from "../lib/util";
 import { useDb } from "../providers/DbProvider";

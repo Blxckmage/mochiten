@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { type Wind } from "../../lib/hand";
+import { type Wind } from "../../../shared/game";
 import TileButton from "../calculator/TileButton";
 import H from "../text/H";
 

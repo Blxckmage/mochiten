@@ -1,6 +1,5 @@
-import { type Wind } from "../lib/hand";
+import { type Game, type ScoreSettings } from "../../shared/game";
 import { type Option } from "../lib/option";
-import { type ScoreSettings } from "../lib/settings";
 
 export type RepositoryProvider = () => IRepository;
 
@@ -16,16 +15,3 @@ export interface IRepository {
     options?: { enabled: boolean },
   ) => Option<ScoreSettings> | null;
 }
-
-export interface Game {
-  bottomWind: Wind;
-  round: number;
-  roundWind: Wind;
-  repeats: number;
-  scores: number[];
-  riichiSticks: number;
-  riichi: boolean[];
-  settings: ScoreSettings;
-}
-
-export type PartialGame = Partial<Game> & { settings: Partial<ScoreSettings> };

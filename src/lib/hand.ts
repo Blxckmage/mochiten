@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import Riichi, { type Pattern } from "riichi";
 
-import { type ScoreSettings } from "./settings";
+import { type ScoreSettings, type Wind } from "../../shared/game";
 import { YakuList, YakuSort } from "./yaku";
 
 export type Suit = "m" | "p" | "s";
@@ -69,11 +69,6 @@ export function sortMelds(melds: Meld[]): Meld[] {
     );
   });
 }
-
-/**
- * Wind numbers, in order of East, South, West, North.
- */
-export type Wind = "1" | "2" | "3" | "4";
 
 export function nextWind(w: Wind, k = 1, sanma: boolean): Wind {
   const cap = sanma ? 3 : 4;

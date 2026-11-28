@@ -2,9 +2,8 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
+import { DefaultSettings, type Wind } from "../../../shared/game";
 import useLocalStorage from "../../hooks/useLocalStorage";
-import { type Wind } from "../../lib/hand";
-import { DefaultSettings } from "../../lib/settings";
 import { type CompassState } from "../../lib/states";
 import { replicate } from "../../lib/util";
 import { useDb } from "../../providers/DbProvider";

@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { HiChip, HiQuestionMarkCircle } from "react-icons/hi";
 import type { DraftFunction } from "use-immer";
 
-import type { ScoreSettings } from "../../lib/settings";
+import type { ScoreSettings } from "../../../shared/game";
 import { useDb } from "../../providers/DbProvider";
 import Button from "../Button";
 import CustomDialog from "../layout/CustomDialog";

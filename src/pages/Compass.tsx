@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { HiArrowLeft, HiArrowUp, HiCog } from "react-icons/hi";
 import { useLocation, useNavigate } from "react-router-dom";
 
+import { type Game } from "../../shared/game";
 import TileButton from "../components/calculator/TileButton";
 import CircleButton from "../components/CircleButton";
 import { AdvancedDialog } from "../components/compass/AdvancedDialog";
@@ -12,7 +13,6 @@ import ScoreDisplay from "../components/compass/ScoreDisplay";
 import { ScoreUpdateDialog } from "../components/compass/ScoreUpdateDialog";
 import { WinnerDialog } from "../components/compass/WinnerDialog";
 import BlocksShuffleThree from "../components/loading/react-svg-spinners/BlocksShuffleThree";
-import { type Game } from "../data/interfaces";
 import useLocalStorage from "../hooks/useLocalStorage";
 import { getWindNameTranslated, nextWind } from "../lib/hand";
 import { type CompassState } from "../lib/states";

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useImmer } from "use-immer";
 
-import { type Game } from "../../data/interfaces";
+import { type Game } from "../../../shared/game";
 import { nextWind } from "../../lib/hand";
 import { replicate } from "../../lib/util";
 import { useDb } from "../../providers/DbProvider";
