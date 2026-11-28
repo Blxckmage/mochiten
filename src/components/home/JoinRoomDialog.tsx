@@ -25,6 +25,11 @@ export function JoinRoomDialog({ onClose }: { onClose: () => void }) {
     <CustomDialog title={t("home.joinRoom")} onClose={onClose}>
       <div className="flex flex-col items-center justify-center gap-y-4">
         <p className="text-xl lg:text-2xl">{t("home.enterRoomCode")}</p>
+        {code && (
+          <div className="font-mono text-7xl tracking-widest text-slate-900 dark:text-slate-100">
+            {code.trim().toUpperCase()}
+          </div>
+        )}
         <form
           onSubmit={(e) => {
             e.preventDefault();

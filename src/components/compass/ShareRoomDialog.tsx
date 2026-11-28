@@ -5,6 +5,21 @@ import { roomLink } from "../../data/remote";
 import Button from "../Button";
 import CustomDialog from "../layout/CustomDialog";
 
+function copyToClipboard(
+  text: string,
+  onSuccess: () => void,
+  onError: () => void,
+) {
+  if (navigator.clipboard?.writeText) {
+    void navigator.clipboard
+      .writeText(text)
+      .then(onSuccess)
+      .catch(onError);
+  } else {
+    onError();
+  }
+}
+
 export function ShareRoomDialog({
   code,
   onClose,
@@ -13,17 +28,47 @@ export function ShareRoomDialog({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   const link = roomLink(code);
+
+  const handleCopyCode = () => {
+    copyToClipboard(
+      code,
+      () => {
+        setCopiedCode(true);
+        window.setTimeout(() => setCopiedCode(false), 2000);
+      },
+      () => {
+        setCopiedCode(false);
+      },
+    );
+  };
+
+  const handleCopyLink = () => {
+    copyToClipboard(
+      link,
+      () => {
+        setCopiedLink(true);
+        window.setTimeout(() => setCopiedLink(false), 2000);
+      },
+      () => {
+        setCopiedLink(false);
+      },
+    );
+  };
 
   return (
     <CustomDialog title={t("compass.shareRoom")} onClose={onClose}>
       <div className="flex flex-col items-center justify-center gap-y-4">
         <p className="text-xl lg:text-2xl">{t("compass.roomCode")}</p>
-        <div className="font-mono text-4xl tracking-widest lg:text-6xl">
+        <div className="font-mono text-7xl tracking-widest lg:text-8xl">
           {code}
         </div>
+        <Button onClick={handleCopyCode}>
+          {copiedCode ? t("compass.copied") : t("compass.copy")}
+        </Button>
         <p className="text-xl lg:text-2xl">{t("compass.roomLink")}</p>
         <input
           readOnly
@@ -31,13 +76,8 @@ export function ShareRoomDialog({
           className="w-full rounded-xl bg-slate-300 p-2 text-center font-mono text-base dark:bg-sky-900"
           onFocus={(e) => e.target.select()}
         />
-        <Button
-          onClick={() => {
-            void navigator.clipboard?.writeText(link);
-            setCopied(true);
-          }}
-        >
-          {copied ? t("compass.copied") : t("compass.copy")}
+        <Button onClick={handleCopyLink}>
+          {copiedLink ? t("compass.copied") : t("compass.copy")}
         </Button>
       </div>
     </CustomDialog>
