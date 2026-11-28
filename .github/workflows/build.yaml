@@ -8,8 +8,6 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      GITHUB_PAGES: true
     steps:
       - uses: actions/checkout@v3
       - uses: actions/setup-node@v3
@@ -19,9 +17,3 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
-      - name: deploy
-        uses: peaceiris/actions-gh-pages@v3
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./dist
-          cname: riichi.onecomp.one
