@@ -1,4 +1,4 @@
-import { type Game,isGame } from "../shared/game";
+import { type Game, isGame } from "../shared/game";
 import {
   generateRoomCode,
   isRoomCode,
@@ -37,7 +37,9 @@ export default {
         method: "POST",
         body: JSON.stringify(game),
       });
-      return init.ok ? json({ code }) : new Response("Room conflict", { status: 409 });
+      return init.ok
+        ? json({ code })
+        : new Response("Room conflict", { status: 409 });
     }
 
     const match = url.pathname.match(/^\/rooms\/([^/]+)(\/ws)?$/);
@@ -96,18 +98,41 @@ export class Room {
     return new Response("Not found", { status: 404 });
   }
 
+  webSocketOpen(socket: WebSocket) {
+    this.server.connect(socket);
+  }
+
   async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer) {
     await this.server.receive(
       socket,
       typeof message === "string" ? message : "",
     );
+    await this.scheduleAlarm();
   }
 
-  webSocketClose(socket: WebSocket) {
+  async alarm() {
+    this.server.expire();
+    await this.scheduleAlarm();
+  }
+
+  private async scheduleAlarm() {
+    const at = this.server.alarmAt;
+    if (at == null) {
+      await this.state.storage.deleteAlarm();
+    } else {
+      await this.state.storage.setAlarm(at);
+    }
+  }
+
+  async webSocketClose(socket: WebSocket) {
+    this.server.disconnect(socket);
+    await this.scheduleAlarm();
     socket.close();
   }
 
-  webSocketError(socket: WebSocket) {
+  async webSocketError(socket: WebSocket) {
+    this.server.disconnect(socket);
+    await this.scheduleAlarm();
     socket.close();
   }
 }

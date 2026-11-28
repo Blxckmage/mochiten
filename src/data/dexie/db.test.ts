@@ -30,3 +30,11 @@ it("reports a missing Game as absent", async () => {
 
   expect(stored).toEqual(none());
 });
+
+it("always holds the Pen locally and never blocks", async () => {
+  expect(repository.getPen().holder).toBe(repository.getPen().clientId);
+  await expect(repository.acquirePen()).resolves.toMatchObject({ ok: true });
+  await expect(repository.takeOverPen()).resolves.toMatchObject({ ok: true });
+  await expect(repository.releasePen()).resolves.toBeUndefined();
+  expect(repository.getPen().deniedBy).toBe(null);
+});

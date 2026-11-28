@@ -4,6 +4,9 @@ import { type Game, type ScoreSettings } from "../../shared/game";
 import {
   type ClientRoomMessage,
   isRoomCode,
+  PEN_HEARTBEAT_MS,
+  type PenResult,
+  type PenView,
   ROOM_PROTOCOL_VERSION,
   type ServerRoomMessage,
 } from "../../shared/room";
@@ -54,10 +57,17 @@ export async function createRoom(game: Game): Promise<string> {
 export function remoteRepository(code: string): RoomRepository {
   let snapshot: Option<Game> | null = null;
   let status: RoomStatus = { t: "connecting" };
+  let pen: PenView = { holder: null, clientId: null, deniedBy: null };
   let socket: WebSocket | null = null;
   let active = false;
   let failed = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let pending: {
+    accept: (message: ServerRoomMessage) => boolean;
+    resolve: (message: ServerRoomMessage) => void;
+  } | null = null;
+  const queued: ClientRoomMessage[] = [];
   const listeners = new Set<() => void>();
 
   const notify = () => {
@@ -72,6 +82,61 @@ export function remoteRepository(code: string): RoomRepository {
     notify();
   };
 
+  const send = (message: ClientRoomMessage) => {
+    if (socket != null && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify(message));
+    }
+  };
+
+  const holdsPen = () => pen.clientId != null && pen.holder === pen.clientId;
+
+  const setPen = (next: typeof pen) => {
+    pen = next;
+    if (holdsPen() && heartbeat == null) {
+      heartbeat = setInterval(() => send({ t: "heartbeat" }), PEN_HEARTBEAT_MS);
+    } else if (!holdsPen() && heartbeat != null) {
+      clearInterval(heartbeat);
+      heartbeat = undefined;
+    }
+    notify();
+  };
+
+  const penFromHolder = (holder: typeof pen.holder) => ({
+    holder,
+    deniedBy: holder == null || holder === pen.clientId ? null : holder,
+  });
+
+  const process = (message: ServerRoomMessage) => {
+    if (message.t === "welcome") {
+      setPen({ ...pen, clientId: message.clientId });
+      return;
+    }
+    if (message.t === "state") {
+      update(some(message.game), { t: "connected" });
+      setPen({ ...pen, ...penFromHolder(message.pen) });
+      return;
+    }
+    if (message.t === "pen") {
+      setPen({ ...pen, ...penFromHolder(message.holder) });
+      return;
+    }
+    if (message.t === "blocked") {
+      setPen({ ...pen, deniedBy: message.holder });
+      return;
+    }
+    if (message.t === "pen-lost") {
+      setPen({ ...pen, holder: message.winner, deniedBy: message.winner });
+      return;
+    }
+    if (message.code === "room-not-found") {
+      failed = true;
+      update(none(), { t: "not-found" });
+      socket?.close();
+    } else {
+      update(snapshot ?? none(), { t: "error" });
+    }
+  };
+
   const connect = () => {
     if (failed || !active) {
       return;
@@ -83,6 +148,9 @@ export function remoteRepository(code: string): RoomRepository {
     next.onopen = () => {
       if (socket === next) {
         send({ t: "hello", protocol: ROOM_PROTOCOL_VERSION });
+        for (const message of queued.splice(0)) {
+          send(message);
+        }
       }
     };
     next.onmessage = (event: MessageEvent) => {
@@ -95,14 +163,11 @@ export function remoteRepository(code: string): RoomRepository {
       } catch {
         return;
       }
-      if (message.t === "state") {
-        update(some(message.game), { t: "connected" });
-      } else if (message.code === "room-not-found") {
-        failed = true;
-        update(none(), { t: "not-found" });
-        next.close();
-      } else {
-        update(snapshot ?? none(), { t: "error" });
+      process(message);
+      if (pending?.accept(message)) {
+        const { resolve } = pending;
+        pending = null;
+        resolve(message);
       }
     };
     next.onclose = () => {
@@ -134,11 +199,36 @@ export function remoteRepository(code: string): RoomRepository {
     return () => listeners.delete(listener);
   };
 
-  const send = (message: ClientRoomMessage) => {
-    if (socket != null && socket.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify(message));
+  const request = (
+    message: ClientRoomMessage,
+    accept: (reply: ServerRoomMessage) => boolean,
+    allowQueue = true,
+  ): Promise<ServerRoomMessage> => {
+    ensureConnected();
+    // Mutations are never queued while disconnected: #1 forbids replayed writes.
+    if (!allowQueue && socket?.readyState !== WebSocket.OPEN) {
+      return Promise.resolve<ServerRoomMessage>({ t: "blocked", holder: null });
     }
+    return new Promise((resolve) => {
+      pending?.resolve({ t: "blocked", holder: null });
+      pending = { accept, resolve };
+      if (socket?.readyState === WebSocket.OPEN) {
+        send(message);
+      } else {
+        queued.push(message);
+      }
+    });
   };
+
+  // A state reply grants the Pen; blocked names the Client that kept it.
+  const penReply = (reply: ServerRoomMessage): PenResult =>
+    reply.t === "state"
+      ? { ok: true }
+      : { ok: false, holder: reply.t === "blocked" ? reply.holder : null };
+
+  const granted = (reply: ServerRoomMessage) =>
+    reply.t === "blocked" ||
+    (reply.t === "state" && pen.clientId != null && reply.pen === pen.clientId);
 
   const getGame = async (): Promise<Option<Game>> => {
     ensureConnected();
@@ -161,27 +251,52 @@ export function remoteRepository(code: string): RoomRepository {
     });
   };
 
+  const setGame = async (_id: string, game: Game): Promise<void> => {
+    await request(
+      holdsPen() ? { t: "mutate", game } : { t: "one-tap", game },
+      (reply) => reply.t === "state" || reply.t === "blocked",
+      false,
+    );
+  };
+
   return {
     getGame,
-    setGame(_id: string, game: Game): Promise<void> {
-      ensureConnected();
-      send({ t: "mutate", game });
-      return Promise.resolve();
-    },
+    setGame,
     useGame: () => useSyncExternalStore(subscribe, () => snapshot),
     async getSettings(): Promise<Option<ScoreSettings>> {
       const game = await getGame();
       return game.ok ? some(game.value.settings) : none();
     },
-    async setSettings(_id: string, settings: ScoreSettings): Promise<void> {
+    async setSettings(id: string, settings: ScoreSettings): Promise<void> {
       const game = await getGame();
       if (game.ok) {
-        send({ t: "mutate", game: { ...game.value, settings } });
+        await setGame(id, { ...game.value, settings });
       }
     },
     useSettings() {
       const game = useSyncExternalStore(subscribe, () => snapshot);
       return game == null ? null : game.ok ? some(game.value.settings) : none();
+    },
+    getPen: () => pen,
+    usePen: () => useSyncExternalStore(subscribe, () => pen),
+    async acquirePen(): Promise<PenResult> {
+      return penReply(
+        await request({ t: "acquire" }, (reply) => granted(reply)),
+      );
+    },
+    async releasePen(): Promise<void> {
+      const held = holdsPen();
+      setPen({ ...pen, holder: null, deniedBy: null });
+      if (held) {
+        await request({ t: "release" }, (reply) => reply.t === "pen");
+      }
+    },
+    async takeOverPen(): Promise<PenResult> {
+      return penReply(
+        await request({ t: "takeover", from: pen.holder }, (reply) =>
+          granted(reply),
+        ),
+      );
     },
     useStatus: () => useSyncExternalStore(subscribe, () => status),
     close(): void {
@@ -189,6 +304,15 @@ export function remoteRepository(code: string): RoomRepository {
       if (retry != null) {
         clearTimeout(retry);
       }
+      if (heartbeat != null) {
+        clearInterval(heartbeat);
+        heartbeat = undefined;
+      }
+      if (pending != null) {
+        pending.resolve({ t: "blocked", holder: null });
+        pending = null;
+      }
+      queued.length = 0;
       const current = socket;
       socket = null;
       current?.close();

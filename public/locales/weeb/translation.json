@@ -175,6 +175,10 @@
     "settings": "Settings",
     "yourSeatWind": "Your Seat Wind"
   },
+  "pen": {
+    "heldBy": "Pen held by {{holder}}",
+    "takeOver": "Take over"
+  },
   "reference": {
     "bamboo": "Souzu",
     "canBeRounded": "<H>3</H> han <H>60</H> fu and <H>4</H> han <H>30</H> fu can be rounded up to a <H>Mangan</H> in certain rule variations.",

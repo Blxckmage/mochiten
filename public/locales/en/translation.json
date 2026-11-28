@@ -187,6 +187,10 @@
     "invalidRoomCode": "Enter a six-character Room Code.",
     "createRoomFailed": "Could not create the Room."
   },
+  "pen": {
+    "heldBy": "Pen held by {{holder}}",
+    "takeOver": "Take over"
+  },
   "reference": {
     "bamboo": "Bamboo",
     "canBeRounded": "<H>3</H> han <H>60</H> fu and <H>4</H> han <H>30</H> fu can be rounded up to a <H>Mangan</H> in certain rule variations.",

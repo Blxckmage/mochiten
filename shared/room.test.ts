@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { DefaultSettings, type Game } from "./game";
 import {
   generateRoomCode,
-  handleRoomMessage,
   isClientRoomMessage,
   isRoomCode,
   ROOM_CODE_ALPHABET,
@@ -11,6 +10,7 @@ import {
   RoomServer,
   type RoomSocket,
   type RoomStore,
+  type ServerRoomMessage,
 } from "./room";
 
 const game: Game = {
@@ -24,10 +24,10 @@ const game: Game = {
   settings: DefaultSettings,
 };
 
-function memoryStore(initial?: Game): RoomStore {
+function memoryStore(initial?: Game | null): RoomStore {
   let current = initial;
   return {
-    get: () => Promise.resolve(current),
+    get: () => Promise.resolve(current ?? undefined),
     set: (next) => {
       current = next;
       return Promise.resolve();
@@ -35,65 +35,92 @@ function memoryStore(initial?: Game): RoomStore {
   };
 }
 
+type FakeSocket = RoomSocket & { received: ServerRoomMessage[] };
+
+function socket(): FakeSocket {
+  return {
+    received: [],
+    send(data) {
+      this.received.push(JSON.parse(data) as ServerRoomMessage);
+    },
+  };
+}
+
+function harness(
+  initial: Game | null = game,
+  now: () => number = Date.now,
+  store: RoomStore | undefined = undefined,
+) {
+  const sockets: FakeSocket[] = [];
+  const server = new RoomServer(store ?? memoryStore(initial), () => sockets, {
+    now,
+  });
+  const join = async () => {
+    const next = socket();
+    sockets.push(next);
+    const clientId = server.connect(next);
+    await server.receive(
+      next,
+      JSON.stringify({ t: "hello", protocol: ROOM_PROTOCOL_VERSION }),
+    );
+    return { socket: next, clientId };
+  };
+  return { server, join };
+}
+
 describe("room protocol", () => {
   it("sends the current Game to a joining Client", async () => {
-    const store = memoryStore(game);
+    const { socket: client } = await harness().join();
 
-    expect(
-      await handleRoomMessage(store, {
-        t: "hello",
-        protocol: ROOM_PROTOCOL_VERSION,
-      }),
-    ).toEqual({ t: "state", game });
+    expect(client.received).toContainEqual({ t: "state", game, pen: null });
   });
 
   it("names an unknown Room Code instead of hanging", async () => {
-    expect(
-      await handleRoomMessage(memoryStore(), {
-        t: "hello",
-        protocol: ROOM_PROTOCOL_VERSION,
-      }),
-    ).toEqual({ t: "error", code: "room-not-found" });
+    const { socket: client } = await harness(null).join();
+
+    expect(client.received).toContainEqual({
+      t: "error",
+      code: "room-not-found",
+    });
   });
 
   it("stores a mutation and returns the Game for broadcast", async () => {
-    const store = memoryStore(game);
-    const updated = { ...game, scores: [30000, 24000, 21000, 25000] };
+    const { server, join } = harness();
+    const holder = await join();
+    await server.receive(holder.socket, JSON.stringify({ t: "acquire" }));
 
-    expect(await handleRoomMessage(store, { t: "mutate", game: updated })).toEqual(
-      { t: "state", game: updated },
+    const updated = { ...game, scores: [30000, 24000, 21000, 25000] };
+    await server.receive(
+      holder.socket,
+      JSON.stringify({ t: "mutate", game: updated }),
     );
-    expect(
-      await handleRoomMessage(store, {
-        t: "hello",
-        protocol: ROOM_PROTOCOL_VERSION,
-      }),
-    ).toEqual({ t: "state", game: updated });
+
+    const late = await join();
+    expect(late.socket.received).toContainEqual({
+      t: "state",
+      game: updated,
+      pen: holder.clientId,
+    });
   });
 
   it("broadcasts a mutation to every connected socket", async () => {
-    const store = memoryStore(game);
-    const first: RoomSocket & { received: string[] } = {
-      received: [],
-      send(data) {
-        this.received.push(data);
-      },
-    };
-    const second: RoomSocket & { received: string[] } = {
-      received: [],
-      send(data) {
-        this.received.push(data);
-      },
-    };
-    const server = new RoomServer(store, () => [first, second]);
-    await server.connect(first);
-    await server.connect(second);
+    const { server, join } = harness();
+    const first = await join();
+    const second = await join();
+    await server.receive(first.socket, JSON.stringify({ t: "acquire" }));
 
     const updated = { ...game, scores: [30000, 24000, 21000, 25000] };
-    await server.receive(first, JSON.stringify({ t: "mutate", game: updated }));
+    await server.receive(
+      first.socket,
+      JSON.stringify({ t: "mutate", game: updated }),
+    );
 
-    for (const socket of [first, second]) {
-      expect(socket.received).toContain(JSON.stringify({ t: "state", game: updated }));
+    for (const client of [first, second]) {
+      expect(client.socket.received).toContainEqual({
+        t: "state",
+        game: updated,
+        pen: first.clientId,
+      });
     }
   });
 
@@ -108,5 +135,261 @@ describe("room protocol", () => {
     expect(code).toHaveLength(6);
     expect(isRoomCode(code)).toBe(true);
     expect([...code].every((c) => ROOM_CODE_ALPHABET.includes(c))).toBe(true);
+  });
+});
+
+describe("the Pen", () => {
+  it("grants the Pen to one Client and tells a second who holds it", async () => {
+    const { server, join } = harness();
+    const first = await join();
+    const second = await join();
+
+    await server.receive(first.socket, JSON.stringify({ t: "acquire" }));
+    await server.receive(second.socket, JSON.stringify({ t: "acquire" }));
+
+    expect(first.socket.received).toContainEqual({
+      t: "pen",
+      holder: first.clientId,
+    });
+    expect(second.socket.received).toContainEqual({
+      t: "blocked",
+      holder: first.clientId,
+    });
+  });
+
+  it("releases the Pen on completion or cancellation so the table can continue", async () => {
+    const { server, join } = harness();
+    const holder = await join();
+    const viewer = await join();
+    await server.receive(holder.socket, JSON.stringify({ t: "acquire" }));
+
+    await server.receive(holder.socket, JSON.stringify({ t: "release" }));
+
+    expect(viewer.socket.received).toContainEqual({ t: "pen", holder: null });
+    await server.receive(viewer.socket, JSON.stringify({ t: "acquire" }));
+    expect(viewer.socket.received).toContainEqual({
+      t: "pen",
+      holder: viewer.clientId,
+    });
+  });
+
+  it("applies a one-tap action atomically and releases the Pen", async () => {
+    const { server, join } = harness();
+    const client = await join();
+    const updated = { ...game, scores: [30000, 24000, 21000, 25000] };
+
+    await server.receive(
+      client.socket,
+      JSON.stringify({ t: "one-tap", game: updated }),
+    );
+
+    expect(client.socket.received).toContainEqual({
+      t: "state",
+      game: updated,
+      pen: null,
+    });
+    const late = await join();
+    expect(late.socket.received).toContainEqual({
+      t: "state",
+      game: updated,
+      pen: null,
+    });
+  });
+
+  it("serialises two one-tap actions arriving together", async () => {
+    let current = game;
+    const store: RoomStore = {
+      get: () => Promise.resolve(current),
+      set: async (next) => {
+        await Promise.resolve();
+        current = next;
+      },
+    };
+    const { server, join } = harness(game, Date.now, store);
+    const first = await join();
+    const second = await join();
+    const firstGame = { ...game, scores: [1, 2, 3, 4] };
+    const secondGame = { ...game, scores: [5, 6, 7, 8] };
+
+    await Promise.all([
+      server.receive(
+        first.socket,
+        JSON.stringify({ t: "one-tap", game: firstGame }),
+      ),
+      server.receive(
+        second.socket,
+        JSON.stringify({ t: "one-tap", game: secondGame }),
+      ),
+    ]);
+
+    expect([firstGame, secondGame]).toContainEqual(current);
+    expect(
+      [first.socket, second.socket].some((s) =>
+        s.received.some((m) => m.t === "blocked"),
+      ),
+    ).toBe(true);
+  });
+
+  it("refuses a Viewer's mutation and names the holder", async () => {
+    const { server, join } = harness();
+    const holder = await join();
+    const viewer = await join();
+    await server.receive(holder.socket, JSON.stringify({ t: "acquire" }));
+
+    await server.receive(
+      viewer.socket,
+      JSON.stringify({ t: "mutate", game: { ...game, scores: [1, 2, 3, 4] } }),
+    );
+
+    expect(viewer.socket.received).toContainEqual({
+      t: "blocked",
+      holder: holder.clientId,
+    });
+    const late = await join();
+    expect(late.socket.received).toContainEqual({
+      t: "state",
+      game,
+      pen: holder.clientId,
+    });
+  });
+
+  it("refuses a one-tap action while another Client holds the Pen", async () => {
+    const { server, join } = harness();
+    const holder = await join();
+    const viewer = await join();
+    await server.receive(holder.socket, JSON.stringify({ t: "acquire" }));
+    const updated = { ...game, scores: [30000, 24000, 21000, 25000] };
+
+    await server.receive(
+      viewer.socket,
+      JSON.stringify({ t: "one-tap", game: updated }),
+    );
+
+    expect(viewer.socket.received).toContainEqual({
+      t: "blocked",
+      holder: holder.clientId,
+    });
+    const late = await join();
+    expect(late.socket.received).toContainEqual({
+      t: "state",
+      game,
+      pen: holder.clientId,
+    });
+  });
+
+  it("keeps a held Pen alive while its holder heartbeats", async () => {
+    let now = 0;
+    const { server, join } = harness(game, () => now);
+    const holder = await join();
+    const viewer = await join();
+    await server.receive(holder.socket, JSON.stringify({ t: "acquire" }));
+
+    now = 20_000;
+    await server.receive(holder.socket, JSON.stringify({ t: "heartbeat" }));
+    now = 40_000;
+    server.expire();
+
+    expect(viewer.socket.received).not.toContainEqual({
+      t: "pen",
+      holder: null,
+    });
+    await server.receive(viewer.socket, JSON.stringify({ t: "acquire" }));
+    expect(viewer.socket.received).toContainEqual({
+      t: "blocked",
+      holder: holder.clientId,
+    });
+  });
+
+  it("drops a silent holder's Pen after 30 seconds so the table continues", async () => {
+    let now = 0;
+    const { server, join } = harness(game, () => now);
+    const holder = await join();
+    const viewer = await join();
+    await server.receive(holder.socket, JSON.stringify({ t: "acquire" }));
+    expect(server.alarmAt).toBe(30_000);
+
+    now = 30_000;
+    server.expire();
+
+    expect(viewer.socket.received).toContainEqual({ t: "pen", holder: null });
+    expect(server.alarmAt).toBe(null);
+    await server.receive(viewer.socket, JSON.stringify({ t: "acquire" }));
+    expect(viewer.socket.received).toContainEqual({
+      t: "pen",
+      holder: viewer.clientId,
+    });
+  });
+
+  it("lets a Viewer Take over after expiry even with a stale view", async () => {
+    let now = 0;
+    const { server, join } = harness(game, () => now);
+    const holder = await join();
+    const viewer = await join();
+    await server.receive(holder.socket, JSON.stringify({ t: "acquire" }));
+    now = 30_000;
+
+    await server.receive(
+      viewer.socket,
+      JSON.stringify({ t: "takeover", from: holder.clientId }),
+    );
+
+    expect(viewer.socket.received).toContainEqual({
+      t: "state",
+      game,
+      pen: viewer.clientId,
+    });
+  });
+
+  it("transfers the Pen on Take over and tells the previous holder", async () => {
+    const { server, join } = harness();
+    const holder = await join();
+    const viewer = await join();
+    await server.receive(holder.socket, JSON.stringify({ t: "acquire" }));
+
+    await server.receive(
+      viewer.socket,
+      JSON.stringify({ t: "takeover", from: holder.clientId }),
+    );
+
+    expect(viewer.socket.received).toContainEqual({
+      t: "state",
+      game,
+      pen: viewer.clientId,
+    });
+    expect(holder.socket.received).toContainEqual({
+      t: "pen-lost",
+      winner: viewer.clientId,
+    });
+  });
+
+  it("resolves two simultaneous Take overs to exactly one winner", async () => {
+    const { server, join } = harness();
+    const holder = await join();
+    const first = await join();
+    const second = await join();
+    await server.receive(holder.socket, JSON.stringify({ t: "acquire" }));
+
+    await Promise.all([
+      server.receive(
+        first.socket,
+        JSON.stringify({ t: "takeover", from: holder.clientId }),
+      ),
+      server.receive(
+        second.socket,
+        JSON.stringify({ t: "takeover", from: holder.clientId }),
+      ),
+    ]);
+
+    const won = (client: typeof first) =>
+      client.socket.received.some(
+        (m) => m.t === "state" && m.pen === client.clientId,
+      );
+    const winners = [first, second].filter(won);
+    expect(winners).toHaveLength(1);
+    const loser = [first, second].find((c) => !won(c))!;
+    expect(loser.socket.received).toContainEqual({
+      t: "blocked",
+      holder: winners[0].clientId,
+    });
   });
 });

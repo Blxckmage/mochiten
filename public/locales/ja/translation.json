@@ -166,6 +166,10 @@
     "settings": "",
     "yourSeatWind": ""
   },
+  "pen": {
+    "heldBy": "",
+    "takeOver": ""
+  },
   "reference": {
     "bamboo": "",
     "canBeRounded": "",

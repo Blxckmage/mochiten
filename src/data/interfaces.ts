@@ -1,4 +1,7 @@
 import { type Game, type ScoreSettings } from "../../shared/game";
+import { type PenResult, type PenView } from "../../shared/room";
+
+export type { PenResult, PenView } from "../../shared/room";
 import { type Option } from "../lib/option";
 
 export type RepositoryProvider = () => IRepository;
@@ -14,4 +17,10 @@ export interface IRepository {
     id: string,
     options?: { enabled: boolean },
   ) => Option<ScoreSettings> | null;
+
+  getPen: () => PenView;
+  usePen: () => PenView;
+  acquirePen: () => Promise<PenResult>;
+  releasePen: () => Promise<void>;
+  takeOverPen: () => Promise<PenResult>;
 }
