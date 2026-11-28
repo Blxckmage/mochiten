@@ -5,20 +5,33 @@ import { HiArrowLeft, HiArrowUp, HiCog } from "react-icons/hi";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { type Game } from "../../shared/game";
+import Button from "../components/Button";
 import TileButton from "../components/calculator/TileButton";
 import CircleButton from "../components/CircleButton";
 import { AdvancedDialog } from "../components/compass/AdvancedDialog";
 import { DrawDialog } from "../components/compass/DrawDialog";
 import ScoreDisplay from "../components/compass/ScoreDisplay";
 import { ScoreUpdateDialog } from "../components/compass/ScoreUpdateDialog";
+import { ShareRoomDialog } from "../components/compass/ShareRoomDialog";
 import { WinnerDialog } from "../components/compass/WinnerDialog";
+import { NewCompassDialog } from "../components/home/NewCompassDialog";
 import BlocksShuffleThree from "../components/loading/react-svg-spinners/BlocksShuffleThree";
 import useLocalStorage from "../hooks/useLocalStorage";
 import { getWindNameTranslated, nextWind } from "../lib/hand";
 import { type CompassState } from "../lib/states";
 import { useDb } from "../providers/DbProvider";
 
-export default function Compass() {
+export default function Compass({
+  gameId,
+  roomCode,
+  initialShare = false,
+  onLeave,
+}: {
+  gameId?: string;
+  roomCode?: string;
+  initialShare?: boolean;
+  onLeave?: () => void;
+} = {}) {
   const { t } = useTranslation();
   const db = useDb();
   const navigate = useNavigate();
@@ -28,16 +41,15 @@ export default function Compass() {
     t: "load",
     id: "$tools",
   };
-  const game = db.useGame(locState.id);
+  const id = gameId ?? locState.id;
+  const game = db.useGame(id);
 
   useEffect(() => {
-    if (game == null) {
+    if (game == null || game.ok || roomCode) {
       return;
     }
-    if (!game.ok) {
-      void navigate("/", { replace: true });
-    }
-  }, [game, navigate]);
+    void navigate("/", { replace: true });
+  }, [game, navigate, roomCode]);
 
   return (
     <div className="h-screen w-screen bg-slate-200 text-black dark:bg-gray-900 dark:text-white">
@@ -48,15 +60,26 @@ export default function Compass() {
           </div>
         </div>
       ) : game.ok ? (
-        <CompassWithGame locState={locState} game={game.value} />
+        <CompassWithGame
+          id={id}
+          locState={locState}
+          game={game.value}
+          roomCode={roomCode}
+          initialShare={initialShare}
+          onLeave={onLeave}
+        />
       ) : (
         <div className="flex h-screen w-screen flex-col items-center justify-center">
           <div className="font-mono">
-            {t(
-              "compass.gameIdDoesNotExist",
-              "Error: Game {{id}} does not exist.",
-              { id: locState.id },
-            )}
+            {roomCode
+              ? t("compass.roomDoesNotExist", "Room {{code}} does not exist.", {
+                  code: roomCode,
+                })
+              : t(
+                  "compass.gameIdDoesNotExist",
+                  "Error: Game {{id}} does not exist.",
+                  { id: locState.id },
+                )}
           </div>
         </div>
       )}
@@ -65,17 +88,49 @@ export default function Compass() {
 }
 
 function CompassWithGame({
+  id,
   locState,
   game,
+  roomCode,
+  initialShare,
+  onLeave,
 }: {
+  id: string;
   locState: CompassState;
   game: Game;
+  roomCode?: string;
+  initialShare?: boolean;
+  onLeave?: () => void;
 }) {
   const { t } = useTranslation();
   const db = useDb();
   const navigate = useNavigate();
 
   const [useFourWayCompass] = useLocalStorage("useFourWayCompass");
+  const [openShareDialog, setOpenShareDialog] = useState(initialShare);
+
+  const leave = () => {
+    if (onLeave) {
+      onLeave();
+    } else {
+      void navigate("/", { replace: true });
+    }
+  };
+
+  const shareBadge = roomCode ? (
+    <div className="fixed top-2 left-2 z-10">
+      <Button small onClick={() => setOpenShareDialog(true)}>
+        <span className="font-mono text-base lg:text-xl">{roomCode}</span>
+      </Button>
+    </div>
+  ) : null;
+  const shareDialog =
+    openShareDialog && roomCode ? (
+      <ShareRoomDialog
+        code={roomCode}
+        onClose={() => setOpenShareDialog(false)}
+      />
+    ) : null;
 
   const { roundWind, round, repeats, scores, riichi, riichiSticks, settings } =
     game;
@@ -87,6 +142,7 @@ function CompassWithGame({
   const [winner, setWinner] = useState<number | null>(null);
   const [openDrawDialog, setOpenDrawDialog] = useState(false);
   const [openAdvancedDialog, setOpenAdvancedDialog] = useState(false);
+  const [openNewRoomDialog, setOpenNewRoomDialog] = useState(false);
 
   const toggleRiichiStick = async (ix: number) => {
     if (riichi[ix]) {
@@ -94,7 +150,7 @@ function CompassWithGame({
       scores_[ix] = scores[ix] + 1000;
       const riichi_ = riichi.slice();
       riichi_[ix] = false;
-      await db.setGame(locState.id, {
+      await db.setGame(id, {
         ...game,
         scores: scores_,
         riichiSticks: riichiSticks - 1,
@@ -105,7 +161,7 @@ function CompassWithGame({
       scores_[ix] = scores[ix] - 1000;
       const riichi_ = riichi.slice();
       riichi_[ix] = true;
-      await db.setGame(locState.id, {
+      await db.setGame(id, {
         ...game,
         scores: scores_,
         riichiSticks: riichiSticks + 1,
@@ -116,6 +172,7 @@ function CompassWithGame({
 
   return useFourWayCompass !== "false" ? (
     <div className="relative h-screen w-screen">
+      {shareBadge}
       <div className="absolute bottom-0 left-1/2 -translate-x-1/2">
         <div className="h-fit w-[min(70vh,70vw)]">
           <ScoreDisplayInCompass
@@ -170,7 +227,7 @@ function CompassWithGame({
       )}
       {scoreUpdater != null && (
         <ScoreUpdateDialog
-          gameId={locState.id}
+          gameId={id}
           game={game}
           scoreUpdater={scoreUpdater}
           onScoreUpdate={(x) => setOldScores(x)}
@@ -179,15 +236,16 @@ function CompassWithGame({
       )}
       {winner != null && (
         <WinnerDialog
-          gameId={locState.id}
+          gameId={id}
           game={game}
+          roomCode={roomCode}
           winner={winner}
           onClose={() => setWinner(null)}
         />
       )}
       {openDrawDialog && (
         <DrawDialog
-          gameId={locState.id}
+          gameId={id}
           game={game}
           onScoreUpdate={(x) => setOldScores(x)}
           onClose={() => setOpenDrawDialog(false)}
@@ -195,11 +253,21 @@ function CompassWithGame({
       )}
       {openAdvancedDialog && (
         <AdvancedDialog
-          gameId={locState.id}
+          gameId={id}
           game={game}
+          onNewRoom={
+            roomCode ? undefined : () => setOpenNewRoomDialog(true)
+          }
           onClose={() => setOpenAdvancedDialog(false)}
         />
       )}
+      {openNewRoomDialog && (
+        <NewCompassDialog
+          room
+          onClose={() => setOpenNewRoomDialog(false)}
+        />
+      )}
+      {shareDialog}
       <div
         data-1c1
         className={clsx(
@@ -274,7 +342,7 @@ function CompassWithGame({
             <div className="portrait:hidden">
               <CircleButton
                 onClick={() => {
-                  void navigate("/", { replace: true });
+                  leave();
                 }}
               >
                 <HiArrowLeft />
@@ -283,7 +351,7 @@ function CompassWithGame({
             <div className="landscape:hidden">
               <CircleButton
                 onClick={() => {
-                  void navigate("/", { replace: true });
+                  leave();
                 }}
               >
                 <HiArrowUp />
@@ -302,6 +370,7 @@ function CompassWithGame({
     </div>
   ) : (
     <div className="flex flex-row justify-center">
+      {shareBadge}
       <div className="h-screen w-full overflow-y-auto">
         <div className="flex min-h-screen w-full flex-col items-center justify-center gap-y-2 p-2">
           <div
@@ -337,7 +406,7 @@ function CompassWithGame({
               <div className="flex flex-col gap-2">
                 <CircleButton
                   onClick={() => {
-                    void navigate("/", { replace: true });
+                    leave();
                   }}
                 >
                   <HiArrowLeft />
@@ -402,7 +471,7 @@ function CompassWithGame({
       </div>
       {scoreUpdater != null && (
         <ScoreUpdateDialog
-          gameId={locState.id}
+          gameId={id}
           game={game}
           scoreUpdater={scoreUpdater}
           onScoreUpdate={(x) => setOldScores(x)}
@@ -411,15 +480,16 @@ function CompassWithGame({
       )}
       {winner != null && (
         <WinnerDialog
-          gameId={locState.id}
+          gameId={id}
           game={game}
+          roomCode={roomCode}
           winner={winner}
           onClose={() => setWinner(null)}
         />
       )}
       {openDrawDialog && (
         <DrawDialog
-          gameId={locState.id}
+          gameId={id}
           game={game}
           onScoreUpdate={(x) => setOldScores(x)}
           onClose={() => setOpenDrawDialog(false)}
@@ -427,11 +497,21 @@ function CompassWithGame({
       )}
       {openAdvancedDialog && (
         <AdvancedDialog
-          gameId={locState.id}
+          gameId={id}
           game={game}
+          onNewRoom={
+            roomCode ? undefined : () => setOpenNewRoomDialog(true)
+          }
           onClose={() => setOpenAdvancedDialog(false)}
         />
       )}
+      {openNewRoomDialog && (
+        <NewCompassDialog
+          room
+          onClose={() => setOpenNewRoomDialog(false)}
+        />
+      )}
+      {shareDialog}
     </div>
   );
 }

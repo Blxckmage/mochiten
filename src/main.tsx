@@ -9,10 +9,11 @@ import { registerSW } from "virtual:pwa-register";
 
 import { dexieRepository } from "./data/db";
 import { updateTheme } from "./lib/util";
-import Calculator from "./pages/Calculator";
+import CalculatorRoute from "./pages/CalculatorRoute";
 import Compass from "./pages/Compass";
 import Home from "./pages/Home";
 import Reference from "./pages/Reference";
+import Room from "./pages/Room";
 import { DbContext } from "./providers/DbProvider";
 
 updateTheme();
@@ -38,8 +39,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <HashRouter>
             <Routes>
               <Route path="/" element={<Home />}></Route>
-              <Route path="/calculator" element={<Calculator />}></Route>
+              <Route path="/calculator" element={<CalculatorRoute />}></Route>
               <Route path="/compass" element={<Compass />}></Route>
+              <Route path="/room/:code" element={<Room />}></Route>
               <Route path="/reference" element={<Reference />}></Route>
             </Routes>
           </HashRouter>

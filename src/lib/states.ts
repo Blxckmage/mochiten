@@ -14,5 +14,6 @@ export type CalculatorState =
       scoreRiichiSticks: boolean;
       scoreRepeatSticks: boolean;
       pao: number | null;
+      roomCode?: string;
     } & ({ agari: "tsumo" } | { agari: "ron"; dealtInPlayer: number }))
   | { t: "load"; id: string };

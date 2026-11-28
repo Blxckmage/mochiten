@@ -55,3 +55,47 @@ export interface Game {
 }
 
 export type PartialGame = Partial<Game> & { settings: Partial<ScoreSettings> };
+
+const Winds: Wind[] = ["1", "2", "3", "4"];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isScoreSettings(value: unknown): value is ScoreSettings {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    (value.sanma === null ||
+      value.sanma === "loss" ||
+      value.sanma === "bisection") &&
+    Array.isArray(value.disabledYaku) &&
+    value.disabledYaku.every((x) => typeof x === "string") &&
+    Array.isArray(value.enabledLocalYaku) &&
+    value.enabledLocalYaku.every((x) => typeof x === "string")
+  );
+}
+
+export function isGame(value: unknown): value is Game {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    Winds.includes(value.bottomWind as Wind) &&
+    Winds.includes(value.roundWind as Wind) &&
+    typeof value.round === "number" &&
+    Number.isInteger(value.round) &&
+    typeof value.repeats === "number" &&
+    Number.isInteger(value.repeats) &&
+    typeof value.riichiSticks === "number" &&
+    Number.isInteger(value.riichiSticks) &&
+    Array.isArray(value.scores) &&
+    value.scores.every((x) => typeof x === "number" && Number.isFinite(x)) &&
+    Array.isArray(value.riichi) &&
+    value.riichi.every((x) => typeof x === "boolean") &&
+    value.scores.length === value.riichi.length &&
+    (value.scores.length === 3 || value.scores.length === 4) &&
+    isScoreSettings(value.settings)
+  );
+}

@@ -7,6 +7,11 @@ import { VitePWA } from "vite-plugin-pwa";
 // https://vite.dev/config/
 export default ({ mode }: { mode: string }) =>
   defineConfig({
+    server: {
+      proxy: {
+        "/rooms": { target: "http://localhost:8787", ws: true },
+      },
+    },
     plugins: [
       react(),
       babel({ presets: [reactCompilerPreset()] }),

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
 import { DefaultSettings, type Wind } from "../../../shared/game";
+import { createRoom } from "../../data/remote";
 import useLocalStorage from "../../hooks/useLocalStorage";
 import { type CompassState } from "../../lib/states";
 import { replicate } from "../../lib/util";
@@ -13,7 +14,13 @@ import CustomDialog from "../layout/CustomDialog";
 import SettingsDialog from "../settings/SettingsDialog";
 import ToggleOnOff from "../ToggleOnOff";
 
-export function NewCompassDialog({ onClose }: { onClose: () => void }) {
+export function NewCompassDialog({
+  room = false,
+  onClose,
+}: {
+  room?: boolean;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const db = useDb();
@@ -22,6 +29,7 @@ export function NewCompassDialog({ onClose }: { onClose: () => void }) {
   const [newCompassInitialScore, setNewCompassInitialScore] = useState(25000);
   const [newCompassBottomWind, setNewCompassBottomWind] = useState<Wind>("1");
   const [newCompassSettings, setNewCompassSettings] = useState(DefaultSettings);
+  const [creationFailed, setCreationFailed] = useState(false);
   const initialScoreInputRef = useRef<HTMLInputElement | null>(null);
 
   const [useFourWayCompass, setUseFourWayCompass] =
@@ -29,9 +37,9 @@ export function NewCompassDialog({ onClose }: { onClose: () => void }) {
   const [prefersQuick, setPrefersQuick] = useLocalStorage("prefersQuick");
 
   const submitNewCompass = async () => {
-    await db.setGame("$tools", {
+    const game = {
       bottomWind: newCompassBottomWind,
-      roundWind: "1",
+      roundWind: "1" as const,
       round: 1,
       repeats: 0,
       scores: replicate(
@@ -41,7 +49,17 @@ export function NewCompassDialog({ onClose }: { onClose: () => void }) {
       riichiSticks: 0,
       riichi: replicate(false, newCompassSettings.sanma ? 3 : 4),
       settings: newCompassSettings,
-    });
+    };
+    if (room) {
+      try {
+        const code = await createRoom(game);
+        void navigate(`/room/${code}`, { state: { created: true }, replace: true });
+      } catch {
+        setCreationFailed(true);
+      }
+      return;
+    }
+    await db.setGame("$tools", game);
     const state: CompassState = { t: "load", id: "$tools" };
     void navigate("/compass", { state, replace: true });
   };
@@ -50,7 +68,7 @@ export function NewCompassDialog({ onClose }: { onClose: () => void }) {
     <CustomDialog
       initialFocus={initialScoreInputRef}
       onClose={onClose}
-      title={t("home.newGame")}
+      title={t(room ? "home.newRoom" : "home.newGame")}
     >
       <div className="flex flex-col items-center justify-center gap-y-8">
         <form
@@ -127,6 +145,9 @@ export function NewCompassDialog({ onClose }: { onClose: () => void }) {
             />
           )}
         </form>
+        {creationFailed && (
+          <div className="text-red-500">{t("home.createRoomFailed")}</div>
+        )}
         <Button
           onClick={() => {
             void submitNewCompass();

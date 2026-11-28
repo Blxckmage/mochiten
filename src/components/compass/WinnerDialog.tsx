@@ -16,11 +16,13 @@ export function WinnerDialog({
   winner,
   gameId,
   game,
+  roomCode,
   onClose,
 }: {
   winner: number;
   gameId: string;
   game: Game;
+  roomCode?: string;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -52,6 +54,7 @@ export function WinnerDialog({
       scoreRiichiSticks,
       scoreRepeatSticks,
       pao: isPao ? paoPlayer : null,
+      ...(roomCode ? { roomCode } : {}),
       ...(agari.t === "tsumo"
         ? { agari: "tsumo" }
         : { agari: "ron", dealtInPlayer: agari.dealIn }),

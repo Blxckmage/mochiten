@@ -148,6 +148,19 @@ function CalculatorWithGame({
   const navigate = useNavigate();
   const db = useDb();
 
+  const roomCode = locState.t === "transfer" ? locState.roomCode : undefined;
+  const goToCompass = (oldScores?: number[]) => {
+    const state: CompassState = {
+      t: "load",
+      id: locState.id,
+      ...(oldScores ? { oldScores } : {}),
+    };
+    void navigate(roomCode ? `/room/${roomCode}` : "/compass", {
+      state,
+      replace: true,
+    });
+  };
+
   // One of these has to be available.
   const settings = (game ? game.settings : globalSettings)!;
   const [openedSettings, setOpenedSettings] = useState(false);
@@ -556,12 +569,7 @@ function CalculatorWithGame({
         : riichi,
     });
 
-    const state: CompassState = {
-      t: "load",
-      id: locState.id,
-      oldScores: scores,
-    };
-    void navigate("/compass", { state, replace: true });
+    goToCompass(scores);
   };
 
   return (
@@ -572,8 +580,7 @@ function CalculatorWithGame({
           <CircleButton
             onClick={() => {
               if (locState.t === "transfer") {
-                const state: CompassState = { t: "load", id: locState.id };
-                void navigate("/compass", { state, replace: true });
+                goToCompass();
               } else {
                 void navigate("/", { replace: true });
               }

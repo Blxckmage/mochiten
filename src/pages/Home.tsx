@@ -6,6 +6,7 @@ import { useNavigate } from "react-router-dom";
 import { DefaultSettings } from "../../shared/game";
 import Button from "../components/Button";
 import CircleButton from "../components/CircleButton";
+import { JoinRoomDialog } from "../components/home/JoinRoomDialog";
 import { NewCompassDialog } from "../components/home/NewCompassDialog";
 import PreferencesDialog from "../components/home/PreferencesDialog";
 import { HTrans } from "../components/text/Localized";
@@ -20,6 +21,8 @@ export default function App() {
   const toolsGame = db.useGame("$tools");
 
   const [openNewCompassDialog, setOpenNewCompassDialog] = useState(false);
+  const [openNewRoomDialog, setOpenNewRoomDialog] = useState(false);
+  const [openJoinRoomDialog, setOpenJoinRoomDialog] = useState(false);
   const [openPreferencesDialog, setOpenPreferencesDialog] = useState(false);
 
   return (
@@ -65,6 +68,12 @@ export default function App() {
                 }}
               >
                 {t("common.continue")}
+              </Button>
+              <Button onClick={() => setOpenNewRoomDialog(true)}>
+                {t("home.newRoom")}
+              </Button>
+              <Button onClick={() => setOpenJoinRoomDialog(true)}>
+                {t("home.joinRoom")}
               </Button>
               <Button
                 onClick={async () => {
@@ -123,6 +132,15 @@ export default function App() {
       </div>
       {openNewCompassDialog && (
         <NewCompassDialog onClose={() => setOpenNewCompassDialog(false)} />
+      )}
+      {openNewRoomDialog && (
+        <NewCompassDialog
+          room
+          onClose={() => setOpenNewRoomDialog(false)}
+        />
+      )}
+      {openJoinRoomDialog && (
+        <JoinRoomDialog onClose={() => setOpenJoinRoomDialog(false)} />
       )}
       {openPreferencesDialog && (
         <PreferencesDialog onClose={() => setOpenPreferencesDialog(false)} />

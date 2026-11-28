@@ -10,10 +10,12 @@ import CustomDialog from "../layout/CustomDialog";
 export function AdvancedDialog({
   gameId,
   game,
+  onNewRoom,
   onClose,
 }: {
   gameId: string;
   game: Game;
+  onNewRoom?: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -36,6 +38,9 @@ export function AdvancedDialog({
     <CustomDialog title={t("compass.otherActions")} onClose={onClose}>
       <div className="flex flex-col items-center justify-center gap-y-2">
         <div className="flex flex-col items-center justify-center gap-y-2">
+          {onNewRoom && (
+            <Button onClick={onNewRoom}>{t("home.newRoom")}</Button>
+          )}
           <Button
             onClick={async () => {
               await db.setGame(gameId, {

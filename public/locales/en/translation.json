@@ -148,7 +148,14 @@
     "scoreRepeatSticks": "Score Repeat Sticks",
     "scoreRiichiSticks": "Score Riichi Sticks",
     "seatRotation": "Seat Rotation",
-    "transferPoints": "Transfer Points"
+    "transferPoints": "Transfer Points",
+    "roomDoesNotExist": "Room {{code}} does not exist.",
+    "roomUnavailable": "Could not reach Room {{code}}.",
+    "shareRoom": "Share Room",
+    "roomCode": "Room Code",
+    "roomLink": "Room Link",
+    "copy": "Copy",
+    "copied": "Copied!"
   },
   "home": {
     "calculator": "Calculator",
@@ -173,7 +180,12 @@
     "reference": "Reference",
     "riichiTracker": "Riichi Tracker",
     "settings": "Settings",
-    "yourSeatWind": "Your Seat Wind"
+    "yourSeatWind": "Your Seat Wind",
+    "newRoom": "New Room",
+    "joinRoom": "Join Room",
+    "enterRoomCode": "Enter the six-character Room Code.",
+    "invalidRoomCode": "Enter a six-character Room Code.",
+    "createRoomFailed": "Could not create the Room."
   },
   "reference": {
     "bamboo": "Bamboo",
