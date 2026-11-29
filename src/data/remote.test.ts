@@ -172,6 +172,37 @@ describe("the Pen at the repository seam", () => {
     expect(await second.acquirePen()).toEqual({ ok: true });
   });
 
+  it("keeps showing the holder after a Viewer cancels an action", async () => {
+    createRoom("ABCDEF");
+    const holder = connect("ABCDEF");
+    const viewer = connect("ABCDEF");
+    await holder.getGame("ABCDEF");
+    await viewer.getGame("ABCDEF");
+    await holder.acquirePen();
+    await vi.waitFor(() =>
+      expect(viewer.getPen().holder).toBe(holder.getPen().clientId),
+    );
+
+    expect((await viewer.acquirePen()).ok).toBe(false);
+    await viewer.releasePen();
+
+    expect(viewer.getPen().holder).toBe(holder.getPen().clientId);
+  });
+
+  it("does not leave the Pen held if an action is cancelled before its grant lands", async () => {
+    createRoom("ABCDEF");
+    const client = connect("ABCDEF");
+    await client.getGame("ABCDEF");
+
+    const [acquired] = await Promise.all([
+      client.acquirePen(),
+      client.releasePen(),
+    ]);
+
+    expect(acquired.ok).toBe(true);
+    await vi.waitFor(() => expect(client.getPen().holder).toBe(null));
+  });
+
   it("refuses a one-tap action while another Client holds the Pen", async () => {
     createRoom("ABCDEF");
     const holder = connect("ABCDEF");

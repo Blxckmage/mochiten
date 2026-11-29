@@ -67,6 +67,9 @@ export function remoteRepository(code: string): RoomRepository {
     accept: (message: ServerRoomMessage) => boolean;
     resolve: (message: ServerRoomMessage) => void;
   } | null = null;
+  // An action can be cancelled before its acquire reaches the server. Release
+  // as soon as that grant lands so a cancelled action never leaves the Pen held.
+  let releaseOnGrant = false;
   const queued: ClientRoomMessage[] = [];
   const listeners = new Set<() => void>();
 
@@ -230,6 +233,10 @@ export function remoteRepository(code: string): RoomRepository {
     reply.t === "blocked" ||
     (reply.t === "state" && pen.clientId != null && reply.pen === pen.clientId);
 
+  const sendRelease = async () => {
+    await request({ t: "release" }, (reply) => reply.t === "pen");
+  };
+
   const getGame = async (): Promise<Option<Game>> => {
     ensureConnected();
     if (status.t === "not-found" || status.t === "error") {
@@ -280,16 +287,25 @@ export function remoteRepository(code: string): RoomRepository {
     getPen: () => pen,
     usePen: () => useSyncExternalStore(subscribe, () => pen),
     async acquirePen(): Promise<PenResult> {
-      return penReply(
+      releaseOnGrant = false;
+      const result = penReply(
         await request({ t: "acquire" }, (reply) => granted(reply)),
       );
+      if (result.ok && releaseOnGrant) {
+        setPen({ ...pen, holder: null, deniedBy: null });
+        await sendRelease();
+      }
+      return result;
     },
     async releasePen(): Promise<void> {
-      const held = holdsPen();
-      setPen({ ...pen, holder: null, deniedBy: null });
-      if (held) {
-        await request({ t: "release" }, (reply) => reply.t === "pen");
+      if (!holdsPen()) {
+        // Keep the observed holder visible: a Viewer cancelling an action was
+        // never granted the Pen, and the holder may still be using it.
+        releaseOnGrant = true;
+        return;
       }
+      setPen({ ...pen, holder: null, deniedBy: null });
+      await sendRelease();
     },
     async takeOverPen(): Promise<PenResult> {
       return penReply(
@@ -301,6 +317,7 @@ export function remoteRepository(code: string): RoomRepository {
     useStatus: () => useSyncExternalStore(subscribe, () => status),
     close(): void {
       active = false;
+      releaseOnGrant = false;
       if (retry != null) {
         clearTimeout(retry);
       }
