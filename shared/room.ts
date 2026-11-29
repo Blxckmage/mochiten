@@ -106,10 +106,19 @@ export function createVersionState(): VersionState {
   return { value: ROOM_INITIAL_VERSION };
 }
 
+export interface WriteBarrier {
+  current: Promise<void>;
+}
+
+export function createWriteBarrier(): WriteBarrier {
+  return { current: Promise.resolve() };
+}
+
 export interface RoomContext {
   store: RoomStore;
   penState: PenSession;
   version: VersionState;
+  writeBarrier: WriteBarrier;
   now: () => number;
 }
 
@@ -131,6 +140,13 @@ function expirePen(ctx: RoomContext): RoomDelivery[] {
 
 function blocked(client: ClientId, holder: ClientId | null): RoomDelivery[] {
   return [{ target: client, message: { t: "blocked", holder } }];
+}
+
+// A read must not observe a Game from before a write that has already
+// advanced the Version, or it would pair that Game with the wrong Version.
+async function currentGame(ctx: RoomContext): Promise<Game | undefined> {
+  await ctx.writeBarrier.current;
+  return ctx.store.get();
 }
 
 // The Version travels just before its state so a Client acting on that state
@@ -159,7 +175,7 @@ export async function handleRoomMessage(
         { target: client, message: { t: "error", code: "protocol-mismatch" } },
       ];
     }
-    const game = await ctx.store.get();
+    const game = await currentGame(ctx);
     return game
       ? [
           ...expired,
@@ -183,7 +199,7 @@ export async function handleRoomMessage(
     }
     ctx.penState.holder = client;
     ctx.penState.expiresAt = ctx.now() + PEN_TTL_MS;
-    const game = (await ctx.store.get())!;
+    const game = (await currentGame(ctx))!;
     return [
       ...expired,
       ...stateWithVersion(client, game, client, ctx.version.value),
@@ -204,7 +220,7 @@ export async function handleRoomMessage(
     }
     ctx.penState.holder = client;
     ctx.penState.expiresAt = ctx.now() + PEN_TTL_MS;
-    const game = (await ctx.store.get())!;
+    const game = (await currentGame(ctx))!;
     const replies: RoomDelivery[] = [
       ...expired,
       ...stateWithVersion(client, game, client, ctx.version.value),
@@ -230,7 +246,7 @@ export async function handleRoomMessage(
   // refused before anything is stored, and answers with the current Game so
   // the Client replaces its view instead of retrying the same write.
   if (message.version !== undefined && message.version !== ctx.version.value) {
-    const current = await ctx.store.get();
+    const current = await currentGame(ctx);
     return current
       ? [
           ...expired,
@@ -257,8 +273,12 @@ export async function handleRoomMessage(
     // Reserve before the async write: two one-taps must not both apply.
     ctx.penState.holder = client;
     ctx.penState.expiresAt = ctx.now() + PEN_TTL_MS;
-    await ctx.store.set(message.game);
+    // Advance the Version in the same synchronous step as the check above,
+    // then let reads wait for the Game write to land before they see it.
     ctx.version.value += 1;
+    const write = ctx.store.set(message.game);
+    ctx.writeBarrier.current = write;
+    await write;
     if (ctx.penState.holder === client) {
       ctx.penState.holder = null;
       ctx.penState.expiresAt = 0;
@@ -271,8 +291,10 @@ export async function handleRoomMessage(
   if (ctx.penState.holder !== client) {
     return [...expired, ...blocked(client, ctx.penState.holder)];
   }
-  await ctx.store.set(message.game);
   ctx.version.value += 1;
+  const write = ctx.store.set(message.game);
+  ctx.writeBarrier.current = write;
+  await write;
   ctx.penState.expiresAt = ctx.now() + PEN_TTL_MS;
   return [
     ...expired,
@@ -292,8 +314,7 @@ export class RoomServer {
   private versionState = createVersionState();
   private now: () => number;
   private nextClient = 1;
-  private tail: Promise<void> = Promise.resolve();
-  private inFlight = 0;
+  private writeBarrier = createWriteBarrier();
 
   constructor(
     store: RoomStore,
@@ -310,6 +331,7 @@ export class RoomServer {
       store: this.store,
       penState: this.penState,
       version: this.versionState,
+      writeBarrier: this.writeBarrier,
       now: this.now,
     };
   }
@@ -377,31 +399,7 @@ export class RoomServer {
       socket.send(JSON.stringify({ t: "error", code: "invalid-message" }));
       return;
     }
-    const message = parsed;
-    // A one-tap arriving while the Room is busy must be told the Pen is taken
-    // instead of being queued behind a write it cannot safely be based on.
-    if (this.inFlight > 0 && message.t === "one-tap") {
-      const client = this.register(socket);
-      this.deliver([
-        {
-          target: client,
-          message: { t: "blocked", holder: this.penState.holder },
-        },
-      ]);
-      return;
-    }
-    // One Room, one writer: handle messages in arrival order so a Version
-    // check cannot interleave with an earlier write's store.set.
-    this.inFlight += 1;
-    const next = this.tail.then(async () => {
-      try {
-        const client = this.register(socket);
-        this.deliver(await handleRoomMessage(this.context(), message, client));
-      } finally {
-        this.inFlight -= 1;
-      }
-    });
-    this.tail = next.catch(() => {});
-    return next;
+    const client = this.register(socket);
+    this.deliver(await handleRoomMessage(this.context(), parsed, client));
   }
 }
