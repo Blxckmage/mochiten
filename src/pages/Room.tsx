@@ -21,6 +21,7 @@ function RoomView({ code }: { code: string }) {
   const repository = useMemo(() => remoteRepository(code), [code]);
   useEffect(() => () => repository.close(), [repository]);
   const status = repository.useStatus();
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const created = (location.state as { created?: boolean } | null)?.created;
@@ -50,6 +51,16 @@ function RoomView({ code }: { code: string }) {
           void navigate("/compass", { state, replace: true });
         }}
       />
+      {status.t === "reconnecting" ? (
+        <>
+          {/* A dropped Client is a Viewer: the stale board stays visible but
+              nothing on it can be tapped until the server resyncs. */}
+          <div className="fixed inset-0 z-20 cursor-wait" aria-hidden="true" />
+          <div className="fixed top-2 left-1/2 z-30 -translate-x-1/2 rounded-lg bg-amber-300 px-3 py-1 text-sm text-black shadow">
+            {t("compass.reconnecting")}
+          </div>
+        </>
+      ) : null}
     </DbContext.Provider>
   );
 }

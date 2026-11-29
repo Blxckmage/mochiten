@@ -7,6 +7,7 @@ import {
   PEN_HEARTBEAT_MS,
   type PenResult,
   type PenView,
+  ROOM_INITIAL_VERSION,
   ROOM_PROTOCOL_VERSION,
   type ServerRoomMessage,
 } from "../../shared/room";
@@ -16,11 +17,13 @@ import { type IRepository } from "./interfaces";
 export type RoomStatus =
   | { t: "connecting" }
   | { t: "connected" }
+  | { t: "reconnecting" }
   | { t: "not-found" }
   | { t: "error" };
 
 export interface RoomRepository extends IRepository {
   useStatus: () => RoomStatus;
+  getStatus: () => RoomStatus;
   close: () => void;
 }
 
@@ -57,6 +60,8 @@ export async function createRoom(game: Game): Promise<string> {
 export function remoteRepository(code: string): RoomRepository {
   let snapshot: Option<Game> | null = null;
   let status: RoomStatus = { t: "connecting" };
+  // The Version the current snapshot was sent at; every write is based on it.
+  let version: number = ROOM_INITIAL_VERSION;
   let pen: PenView = { holder: null, clientId: null, deniedBy: null };
   let socket: WebSocket | null = null;
   let active = false;
@@ -114,7 +119,13 @@ export function remoteRepository(code: string): RoomRepository {
       setPen({ ...pen, clientId: message.clientId });
       return;
     }
+    if (message.t === "version") {
+      version = message.version;
+      return;
+    }
     if (message.t === "state") {
+      // A refusal is delivered as state too: replacing the view is the only
+      // response to a stale write, so no retry is ever attempted here.
       update(some(message.game), { t: "connected" });
       setPen({ ...pen, ...penFromHolder(message.pen) });
       return;
@@ -143,6 +154,11 @@ export function remoteRepository(code: string): RoomRepository {
   const connect = () => {
     if (failed || !active) {
       return;
+    }
+    // ensureConnected can race the scheduled retry; a Room has one socket.
+    if (retry != null) {
+      clearTimeout(retry);
+      retry = undefined;
     }
     const next = new WebSocket(
       `${serverUrl().replace(/^http/, "ws")}/rooms/${code}/ws`,
@@ -177,8 +193,17 @@ export function remoteRepository(code: string): RoomRepository {
       if (failed || !active || socket !== next) {
         return;
       }
+      // A dropped Client becomes a Viewer: it cannot hold the Pen, send a
+      // heartbeat, or leave a write pending while the socket is gone.
+      setPen({ ...pen, holder: null, deniedBy: null });
+      if (pending != null) {
+        pending.resolve({ t: "blocked", holder: null });
+        pending = null;
+      }
       if (snapshot?.ok) {
-        update(null, { t: "connecting" });
+        // Keep the last Game on screen, but marked stale until the server
+        // resyncs. Nothing is queued; writes are refused while reconnecting.
+        update(snapshot, { t: "reconnecting" });
         retry = setTimeout(connect, 1000);
       } else {
         update(none(), { t: "error" });
@@ -259,8 +284,12 @@ export function remoteRepository(code: string): RoomRepository {
   };
 
   const setGame = async (_id: string, game: Game): Promise<void> => {
+    // Every write names the Version this Client's Game was based on. The
+    // server refuses it if another write has landed in the meantime.
     await request(
-      holdsPen() ? { t: "mutate", game } : { t: "one-tap", game },
+      holdsPen()
+        ? { t: "mutate", game, version }
+        : { t: "one-tap", game, version },
       (reply) => reply.t === "state" || reply.t === "blocked",
       false,
     );
@@ -315,6 +344,7 @@ export function remoteRepository(code: string): RoomRepository {
       );
     },
     useStatus: () => useSyncExternalStore(subscribe, () => status),
+    getStatus: () => status,
     close(): void {
       active = false;
       releaseOnGrant = false;

@@ -5,7 +5,7 @@ export const ROOM_CODE_LENGTH = 6;
 // Omits look-alikes: 0/O and 1/I.
 export const ROOM_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
-// shortcut: no Version yet (#5); the Pen alone serialises writes.
+export const ROOM_INITIAL_VERSION = 0;
 // Tunable Pen timing: #1 calls these starting values, not contracts.
 export const PEN_TTL_MS = 30_000;
 export const PEN_HEARTBEAT_MS = 10_000;
@@ -30,8 +30,8 @@ export type ClientId = string;
 export type ClientRoomMessage =
   | { t: "hello"; protocol: number }
   | { t: "acquire" }
-  | { t: "mutate"; game: Game }
-  | { t: "one-tap"; game: Game }
+  | { t: "mutate"; game: Game; version?: number }
+  | { t: "one-tap"; game: Game; version?: number }
   | { t: "release" }
   | { t: "heartbeat" }
   | { t: "takeover"; from: ClientId | null };
@@ -44,6 +44,7 @@ export type RoomErrorCode =
 export type ServerRoomMessage =
   | { t: "welcome"; clientId: ClientId }
   | { t: "state"; game: Game; pen: ClientId | null }
+  | { t: "version"; version: number }
   | { t: "pen"; holder: ClientId | null }
   | { t: "blocked"; holder: ClientId | null }
   | { t: "pen-lost"; winner: ClientId }
@@ -60,7 +61,10 @@ export function isClientRoomMessage(
     return typeof message.protocol === "number";
   }
   if (message.t === "mutate" || message.t === "one-tap") {
-    return isGame(message.game);
+    return (
+      isGame(message.game) &&
+      (message.version === undefined || typeof message.version === "number")
+    );
   }
   if (message.t === "takeover") {
     return message.from === null || typeof message.from === "string";
@@ -94,9 +98,18 @@ export function createPenSession(): PenSession {
   return { holder: null, expiresAt: 0 };
 }
 
+export interface VersionState {
+  value: number;
+}
+
+export function createVersionState(): VersionState {
+  return { value: ROOM_INITIAL_VERSION };
+}
+
 export interface RoomContext {
   store: RoomStore;
   penState: PenSession;
+  version: VersionState;
   now: () => number;
 }
 
@@ -120,6 +133,20 @@ function blocked(client: ClientId, holder: ClientId | null): RoomDelivery[] {
   return [{ target: client, message: { t: "blocked", holder } }];
 }
 
+// The Version travels just before its state so a Client acting on that state
+// already knows which Version the write must be based on.
+function stateWithVersion(
+  target: ClientId | null,
+  game: Game,
+  pen: ClientId | null,
+  version: number,
+): RoomDelivery[] {
+  return [
+    { target, message: { t: "version", version } },
+    { target, message: { t: "state", game, pen } },
+  ];
+}
+
 export async function handleRoomMessage(
   ctx: RoomContext,
   message: ClientRoomMessage,
@@ -136,10 +163,12 @@ export async function handleRoomMessage(
     return game
       ? [
           ...expired,
-          {
-            target: client,
-            message: { t: "state", game, pen: ctx.penState.holder },
-          },
+          ...stateWithVersion(
+            client,
+            game,
+            ctx.penState.holder,
+            ctx.version.value,
+          ),
         ]
       : [
           {
@@ -157,7 +186,7 @@ export async function handleRoomMessage(
     const game = (await ctx.store.get())!;
     return [
       ...expired,
-      { target: client, message: { t: "state", game, pen: client } },
+      ...stateWithVersion(client, game, client, ctx.version.value),
       { target: null, message: { t: "pen", holder: client } },
     ];
   }
@@ -178,7 +207,7 @@ export async function handleRoomMessage(
     const game = (await ctx.store.get())!;
     const replies: RoomDelivery[] = [
       ...expired,
-      { target: client, message: { t: "state", game, pen: client } },
+      ...stateWithVersion(client, game, client, ctx.version.value),
     ];
     if (previous != null && previous !== client) {
       replies.push({
@@ -197,6 +226,26 @@ export async function handleRoomMessage(
     ctx.penState.expiresAt = 0;
     return [...expired, { target: null, message: { t: "pen", holder: null } }];
   }
+  // From here the message is a mutation. A write based on an older Version is
+  // refused before anything is stored, and answers with the current Game so
+  // the Client replaces its view instead of retrying the same write.
+  if (message.version !== undefined && message.version !== ctx.version.value) {
+    const current = await ctx.store.get();
+    return current
+      ? [
+          ...expired,
+          ...stateWithVersion(
+            client,
+            current,
+            ctx.penState.holder,
+            ctx.version.value,
+          ),
+        ]
+      : [
+          ...expired,
+          { target: client, message: { t: "error", code: "room-not-found" } },
+        ];
+  }
   if (
     message.t === "one-tap" &&
     ctx.penState.holder != null &&
@@ -209,23 +258,25 @@ export async function handleRoomMessage(
     ctx.penState.holder = client;
     ctx.penState.expiresAt = ctx.now() + PEN_TTL_MS;
     await ctx.store.set(message.game);
+    ctx.version.value += 1;
     if (ctx.penState.holder === client) {
       ctx.penState.holder = null;
       ctx.penState.expiresAt = 0;
     }
     return [
       ...expired,
-      { target: null, message: { t: "state", game: message.game, pen: null } },
+      ...stateWithVersion(null, message.game, null, ctx.version.value),
     ];
   }
   if (ctx.penState.holder !== client) {
     return [...expired, ...blocked(client, ctx.penState.holder)];
   }
   await ctx.store.set(message.game);
+  ctx.version.value += 1;
   ctx.penState.expiresAt = ctx.now() + PEN_TTL_MS;
   return [
     ...expired,
-    { target: null, message: { t: "state", game: message.game, pen: client } },
+    ...stateWithVersion(null, message.game, client, ctx.version.value),
   ];
 }
 
@@ -238,6 +289,7 @@ export class RoomServer {
   private sockets: () => RoomSocket[];
   private clients = new Map<RoomSocket, ClientId>();
   private penState = createPenSession();
+  private versionState = createVersionState();
   private now: () => number;
   private nextClient = 1;
 
@@ -252,7 +304,12 @@ export class RoomServer {
   }
 
   private context(): RoomContext {
-    return { store: this.store, penState: this.penState, now: this.now };
+    return {
+      store: this.store,
+      penState: this.penState,
+      version: this.versionState,
+      now: this.now,
+    };
   }
 
   private register(socket: RoomSocket): ClientId {
@@ -287,9 +344,7 @@ export class RoomServer {
   }
 
   expire(now: number = this.now()): void {
-    this.deliver(
-      expirePen({ store: this.store, penState: this.penState, now: () => now }),
-    );
+    this.deliver(expirePen({ ...this.context(), now: () => now }));
   }
 
   disconnect(socket: RoomSocket): void {

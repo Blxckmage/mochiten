@@ -393,3 +393,112 @@ describe("the Pen", () => {
     });
   });
 });
+
+describe("the Version", () => {
+  it("returns the current Game and Version before a Client may act", async () => {
+    const { server, join } = harness();
+    const holder = await join();
+    const updated = { ...game, scores: [30000, 24000, 21000, 25000] };
+    await server.receive(holder.socket, JSON.stringify({ t: "acquire" }));
+    await server.receive(
+      holder.socket,
+      JSON.stringify({ t: "mutate", game: updated, version: 0 }),
+    );
+    await server.receive(holder.socket, JSON.stringify({ t: "release" }));
+
+    const next = await join();
+    await server.receive(next.socket, JSON.stringify({ t: "acquire" }));
+
+    expect(next.socket.received).toContainEqual({ t: "version", version: 1 });
+    expect(next.socket.received).toContainEqual({
+      t: "state",
+      game: updated,
+      pen: next.clientId,
+    });
+  });
+
+  it.each(["mutate", "one-tap"] as const)(
+    "refuses a stale %s and leaves the Room unchanged",
+    async (kind) => {
+      const { server, join } = harness();
+      const client = await join();
+      const current = { ...game, scores: [30000, 24000, 21000, 25000] };
+      if (kind === "mutate") {
+        await server.receive(client.socket, JSON.stringify({ t: "acquire" }));
+      }
+      await server.receive(
+        client.socket,
+        JSON.stringify({ t: kind, game: current, version: 0 }),
+      );
+
+      const stale = { ...game, scores: [1, 2, 3, 4] };
+      await server.receive(
+        client.socket,
+        JSON.stringify({ t: kind, game: stale, version: 0 }),
+      );
+
+      const pen = kind === "mutate" ? client.clientId : null;
+      // The refused Client is handed the current Game, with no reload.
+      expect(client.socket.received).toContainEqual({
+        t: "state",
+        game: current,
+        pen,
+      });
+      expect(client.socket.received).toContainEqual({
+        t: "version",
+        version: 1,
+      });
+      // A late joiner proves the stale write never reached the Room.
+      const late = await join();
+      expect(late.socket.received).toContainEqual({
+        t: "state",
+        game: current,
+        pen,
+      });
+      expect(late.socket.received).toContainEqual({
+        t: "version",
+        version: 1,
+      });
+      expect(late.socket.received).not.toContainEqual({
+        t: "state",
+        game: stale,
+        pen,
+      });
+    },
+  );
+
+  it("bumps the Version once per accepted mutation and broadcasts it", async () => {
+    const { server, join } = harness();
+    const holder = await join();
+    const viewer = await join();
+    await server.receive(holder.socket, JSON.stringify({ t: "acquire" }));
+    const first = { ...game, scores: [30000, 24000, 21000, 25000] };
+    const second = { ...game, scores: [25500, 24500, 25000, 25000] };
+
+    await server.receive(
+      holder.socket,
+      JSON.stringify({ t: "mutate", game: first, version: 0 }),
+    );
+    await server.receive(
+      holder.socket,
+      JSON.stringify({ t: "mutate", game: second, version: 1 }),
+    );
+
+    for (const client of [holder, viewer]) {
+      expect(client.socket.received).toContainEqual({
+        t: "version",
+        version: 1,
+      });
+      expect(client.socket.received).toContainEqual({
+        t: "version",
+        version: 2,
+      });
+    }
+  });
+
+  it("names a non-numeric Version in a mutation as invalid", () => {
+    expect(isClientRoomMessage({ t: "mutate", game, version: "new" })).toBe(
+      false,
+    );
+  });
+});

@@ -138,6 +138,7 @@
     "playerInViolation": "Player in Violation",
     "pointDistribution": "Point Distribution",
     "readyPlayers": "Ready Players",
+    "reconnecting": "Reconnecting to Room…",
     "redoesTheRound": "Redoes the round from the start.",
     "repeatRound": "Repeat Round",
     "repeats": "Repeats ({{repeats}})",

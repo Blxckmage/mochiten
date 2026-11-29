@@ -50,6 +50,7 @@ class FakeWebSocket {
 
   constructor(url: string) {
     this.code = url.split("/")[2];
+    connections.push(this);
     this.server = servers.get(this.code);
     this.serverSocket = {
       send: (data) => queueMicrotask(() => this.onmessage?.({ data })),
@@ -86,6 +87,38 @@ class FakeWebSocket {
     void this.server?.disconnect(this.serverSocket);
     this.onclose?.();
   }
+
+  get roomCode(): string {
+    return this.code;
+  }
+}
+
+const connections: FakeWebSocket[] = [];
+
+// A real drop: the socket closes, the server releases its Pen, and the Client
+// gets onclose. No repository method is called, so no retry is forced yet.
+function dropConnection(code: string): void {
+  connections
+    .filter((socket) => socket.roomCode === code)
+    .at(-1)
+    ?.close();
+}
+
+// Advance the Room while a Client cannot see the broadcast, the way a phone
+// with a dropped connection falls behind. No storage is read or written here:
+// the write goes through the same protocol message any other Client sends.
+async function advanceRoomSilently(code: string, game: Game): Promise<void> {
+  const server = servers.get(code)!;
+  const connected = peers.get(code) ?? [];
+  peers.set(code, []);
+  try {
+    await server.receive(
+      { send: () => {} },
+      JSON.stringify({ t: "one-tap", game }),
+    );
+  } finally {
+    peers.set(code, connected);
+  }
 }
 
 const originalWebSocket = globalThis.WebSocket;
@@ -106,6 +139,7 @@ beforeEach(() => {
   now = 0;
   servers.clear();
   peers.clear();
+  connections.length = 0;
   globalThis.WebSocket = FakeWebSocket as unknown as typeof WebSocket;
 });
 
@@ -270,5 +304,77 @@ describe("the Pen at the repository seam", () => {
     if (!secondResult.ok) {
       expect(secondResult.holder).toBe(first.getPen().clientId);
     }
+  });
+});
+
+describe("stale writes at the repository seam", () => {
+  it("refuses a stale write and replaces the Client's Game with the current one", async () => {
+    createRoom("ABCDEF");
+    const stale = connect("ABCDEF");
+    expect(await stale.getGame("ABCDEF")).toEqual(some(game));
+
+    const current = { ...game, scores: [30000, 24000, 21000, 25000] };
+    await advanceRoomSilently("ABCDEF", current);
+
+    // This Client still writes from its old view, at the Version it knows.
+    await stale.setGame("ABCDEF", { ...game, scores: [1, 2, 3, 4] });
+
+    expect(await stale.getGame("ABCDEF")).toEqual(some(current));
+    expect(await connect("ABCDEF").getGame("ABCDEF")).toEqual(some(current));
+  });
+
+  it("does not replay a refused write to the rest of the Room", async () => {
+    createRoom("ABCDEF");
+    const stale = connect("ABCDEF");
+    expect(await stale.getGame("ABCDEF")).toEqual(some(game));
+
+    const current = { ...game, round: 3, repeats: 1 };
+    await advanceRoomSilently("ABCDEF", current);
+    const viewer = connect("ABCDEF");
+    expect(await viewer.getGame("ABCDEF")).toEqual(some(current));
+
+    await stale.setGame("ABCDEF", { ...game, scores: [1, 2, 3, 4] });
+
+    expect(await viewer.getGame("ABCDEF")).toEqual(some(current));
+    expect(await connect("ABCDEF").getGame("ABCDEF")).toEqual(some(current));
+  });
+});
+
+describe("reconnecting at the repository seam", () => {
+  it("shows a reconnecting state, drops the Pen and blocks input", async () => {
+    createRoom("ABCDEF");
+    const client = connect("ABCDEF");
+    expect(await client.getGame("ABCDEF")).toEqual(some(game));
+    expect(await client.acquirePen()).toEqual({ ok: true });
+
+    dropConnection("ABCDEF");
+
+    expect(client.getStatus()).toEqual({ t: "reconnecting" });
+    expect(client.getPen().holder).toBe(null);
+
+    // No getGame first: that would open a fresh socket. A write attempted
+    // while disconnected must be refused, never queued for later replay.
+    await client.setGame("ABCDEF", { ...game, scores: [1, 2, 3, 4] });
+
+    expect(await connect("ABCDEF").getGame("ABCDEF")).toEqual(some(game));
+  });
+
+  it("resyncs to the current state on reconnect", async () => {
+    createRoom("ABCDEF");
+    const returning = connect("ABCDEF");
+    expect(await returning.getGame("ABCDEF")).toEqual(some(game));
+
+    dropConnection("ABCDEF");
+    const other = connect("ABCDEF");
+    expect(await other.getGame("ABCDEF")).toEqual(some(game));
+    const updated = { ...game, scores: [30000, 24000, 21000, 25000] };
+    await other.setGame("ABCDEF", updated);
+
+    // A repository call reconnects the dropped Client; the server sends its
+    // current Game and Version, so it resyncs without rejoining the Room.
+    await vi.waitFor(async () => {
+      expect(await returning.getGame("ABCDEF")).toEqual(some(updated));
+      expect(returning.getStatus()).toEqual({ t: "connected" });
+    });
   });
 });
