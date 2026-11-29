@@ -61,7 +61,12 @@ export class Room {
       get: () => state.storage.get<Game>("game"),
       set: (game) => state.storage.put("game", game),
     };
-    this.server = new RoomServer(this.store, () => state.getWebSockets());
+    this.server = new RoomServer(this.store, () => state.getWebSockets(), {
+      expiry: {
+        get: () => state.storage.get<number>("expiresAt"),
+        set: (expiresAt) => state.storage.put("expiresAt", expiresAt),
+      },
+    });
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -81,6 +86,7 @@ export class Room {
         return new Response("Invalid Game", { status: 400 });
       }
       await this.store.set(game);
+      await this.scheduleAlarm();
       return json({ ok: true });
     }
 
@@ -91,6 +97,10 @@ export class Room {
     }
 
     if (request.method === "GET") {
+      await this.server.start();
+      if (this.server.isExpired()) {
+        return new Response("Room expired", { status: 410 });
+      }
       const game = await this.store.get();
       return game ? json(game) : new Response("Not found", { status: 404 });
     }
@@ -98,7 +108,8 @@ export class Room {
     return new Response("Not found", { status: 404 });
   }
 
-  webSocketOpen(socket: WebSocket) {
+  async webSocketOpen(socket: WebSocket) {
+    await this.server.start();
     this.server.connect(socket);
   }
 
@@ -111,11 +122,12 @@ export class Room {
   }
 
   async alarm() {
-    this.server.expire();
+    await this.server.expire();
     await this.scheduleAlarm();
   }
 
   private async scheduleAlarm() {
+    await this.server.start();
     const at = this.server.alarmAt;
     if (at == null) {
       await this.state.storage.deleteAlarm();

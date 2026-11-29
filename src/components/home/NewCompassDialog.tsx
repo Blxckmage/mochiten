@@ -2,11 +2,17 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
-import { DefaultSettings, type Wind } from "../../../shared/game";
+import {
+  DEFAULT_INITIAL_SCORE,
+  DEFAULT_SANMA_INITIAL_SCORE,
+  DefaultSettings,
+  newGame,
+  type ScoreSettings,
+  type Wind,
+} from "../../../shared/game";
 import { createRoom } from "../../data/remote";
 import useLocalStorage from "../../hooks/useLocalStorage";
 import { type CompassState } from "../../lib/states";
-import { replicate } from "../../lib/util";
 import { useDb } from "../../providers/DbProvider";
 import Button from "../Button";
 import WindSelect from "../calculator/WindSelect";
@@ -16,9 +22,11 @@ import ToggleOnOff from "../ToggleOnOff";
 
 export function NewCompassDialog({
   room = false,
+  settings = DefaultSettings,
   onClose,
 }: {
   room?: boolean;
+  settings?: ScoreSettings;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -26,9 +34,11 @@ export function NewCompassDialog({
   const db = useDb();
 
   const [openedSettings, setOpenedSettings] = useState(false);
-  const [newCompassInitialScore, setNewCompassInitialScore] = useState(25000);
+  const [newCompassInitialScore, setNewCompassInitialScore] = useState(
+    settings.sanma ? DEFAULT_SANMA_INITIAL_SCORE : DEFAULT_INITIAL_SCORE,
+  );
   const [newCompassBottomWind, setNewCompassBottomWind] = useState<Wind>("1");
-  const [newCompassSettings, setNewCompassSettings] = useState(DefaultSettings);
+  const [newCompassSettings, setNewCompassSettings] = useState(settings);
   const [creationFailed, setCreationFailed] = useState(false);
   const initialScoreInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -37,23 +47,17 @@ export function NewCompassDialog({
   const [prefersQuick, setPrefersQuick] = useLocalStorage("prefersQuick");
 
   const submitNewCompass = async () => {
-    const game = {
+    const game = newGame(newCompassSettings, {
+      initialScore: newCompassInitialScore,
       bottomWind: newCompassBottomWind,
-      roundWind: "1" as const,
-      round: 1,
-      repeats: 0,
-      scores: replicate(
-        newCompassInitialScore,
-        newCompassSettings.sanma ? 3 : 4,
-      ),
-      riichiSticks: 0,
-      riichi: replicate(false, newCompassSettings.sanma ? 3 : 4),
-      settings: newCompassSettings,
-    };
+    });
     if (room) {
       try {
         const code = await createRoom(game);
-        void navigate(`/room/${code}`, { state: { created: true }, replace: true });
+        void navigate(`/room/${code}`, {
+          state: { created: true },
+          replace: true,
+        });
       } catch {
         setCreationFailed(true);
       }
@@ -133,11 +137,11 @@ export function NewCompassDialog({
               settings={newCompassSettings}
               onSettingsChange={(s) => {
                 setNewCompassSettings(s);
-                if (s.sanma == null) {
-                  setNewCompassInitialScore(25000);
-                } else {
-                  setNewCompassInitialScore(35000);
-                }
+                setNewCompassInitialScore(
+                  s.sanma == null
+                    ? DEFAULT_INITIAL_SCORE
+                    : DEFAULT_SANMA_INITIAL_SCORE,
+                );
               }}
               onClose={() => {
                 setOpenedSettings(false);

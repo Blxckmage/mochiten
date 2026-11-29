@@ -56,6 +56,9 @@ export interface Game {
 
 export type PartialGame = Partial<Game> & { settings: Partial<ScoreSettings> };
 
+export const DEFAULT_INITIAL_SCORE = 25_000;
+export const DEFAULT_SANMA_INITIAL_SCORE = 35_000;
+
 const Winds: Wind[] = ["1", "2", "3", "4"];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -98,4 +101,30 @@ export function isGame(value: unknown): value is Game {
     (value.scores.length === 3 || value.scores.length === 4) &&
     isScoreSettings(value.settings)
   );
+}
+
+// A fresh hanchan that keeps the house rules it is given. Settings are copied
+// so a new Game can never change the Game it came from.
+export function newGame(
+  settings: ScoreSettings,
+  options: { initialScore?: number; bottomWind?: Wind } = {},
+): Game {
+  const seats = settings.sanma ? 3 : 4;
+  const initialScore =
+    options.initialScore ??
+    (settings.sanma ? DEFAULT_SANMA_INITIAL_SCORE : DEFAULT_INITIAL_SCORE);
+  return {
+    bottomWind: options.bottomWind ?? "1",
+    roundWind: "1",
+    round: 1,
+    repeats: 0,
+    scores: Array.from({ length: seats }, () => initialScore),
+    riichiSticks: 0,
+    riichi: Array.from({ length: seats }, () => false),
+    settings: {
+      ...settings,
+      disabledYaku: [...settings.disabledYaku],
+      enabledLocalYaku: [...settings.enabledLocalYaku],
+    },
+  };
 }

@@ -26,14 +26,20 @@ function RoomView({ code }: { code: string }) {
   const location = useLocation();
   const created = (location.state as { created?: boolean } | null)?.created;
 
-  if (status.t === "not-found" || status.t === "error") {
+  if (
+    status.t === "not-found" ||
+    status.t === "expired" ||
+    status.t === "error"
+  ) {
     return (
       <RoomError
         code={code}
         message={
           status.t === "not-found"
             ? "compass.roomDoesNotExist"
-            : "compass.roomUnavailable"
+            : status.t === "expired"
+              ? "compass.roomExpired"
+              : "compass.roomUnavailable"
         }
       />
     );
@@ -70,19 +76,28 @@ function RoomError({
   message,
 }: {
   code: string;
-  message: "compass.roomDoesNotExist" | "compass.roomUnavailable";
+  message:
+    | "compass.roomDoesNotExist"
+    | "compass.roomExpired"
+    | "compass.roomUnavailable";
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const expired = message === "compass.roomExpired";
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-y-4 bg-slate-200 text-black dark:bg-gray-900 dark:text-white">
       <div className="font-mono">{t(message, { code })}</div>
       <Button
         onClick={() => {
-          void navigate("/", { replace: true });
+          if (expired) {
+            const state: CompassState = { t: "load", id: "$tools" };
+            void navigate("/compass", { state, replace: true });
+          } else {
+            void navigate("/", { replace: true });
+          }
         }}
       >
-        {t("common.continue")}
+        {expired ? t("compass.backToCompass") : t("common.continue")}
       </Button>
     </div>
   );

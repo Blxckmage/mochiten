@@ -19,6 +19,7 @@ export type RoomStatus =
   | { t: "connected" }
   | { t: "reconnecting" }
   | { t: "not-found" }
+  | { t: "expired" }
   | { t: "error" };
 
 export interface RoomRepository extends IRepository {
@@ -146,6 +147,10 @@ export function remoteRepository(code: string): RoomRepository {
       failed = true;
       update(none(), { t: "not-found" });
       socket?.close();
+    } else if (message.code === "room-expired") {
+      failed = true;
+      update(none(), { t: "expired" });
+      socket?.close();
     } else {
       update(snapshot ?? none(), { t: "error" });
     }
@@ -264,7 +269,11 @@ export function remoteRepository(code: string): RoomRepository {
 
   const getGame = async (): Promise<Option<Game>> => {
     ensureConnected();
-    if (status.t === "not-found" || status.t === "error") {
+    if (
+      status.t === "not-found" ||
+      status.t === "expired" ||
+      status.t === "error"
+    ) {
       return snapshot ?? none();
     }
     if (snapshot != null) {
@@ -275,7 +284,11 @@ export function remoteRepository(code: string): RoomRepository {
         if (snapshot != null) {
           unsubscribe();
           resolve(snapshot);
-        } else if (status.t === "not-found" || status.t === "error") {
+        } else if (
+          status.t === "not-found" ||
+          status.t === "expired" ||
+          status.t === "error"
+        ) {
           unsubscribe();
           resolve(none());
         }

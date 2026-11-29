@@ -2,11 +2,22 @@ import "fake-indexeddb/auto";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DefaultSettings, type Game } from "../../shared/game";
-import { RoomServer, type RoomSocket, type RoomStore } from "../../shared/room";
+import { DefaultSettings, type Game, newGame } from "../../shared/game";
+import {
+  ROOM_TTL_MS,
+  type RoomExpiryStore,
+  RoomServer,
+  type RoomSocket,
+  type RoomStore,
+} from "../../shared/room";
 import { none, some } from "../lib/option";
 import { repository as localRepository } from "./dexie/db";
-import { remoteRepository, type RoomRepository } from "./remote";
+import {
+  createRoom as createRoomOnServer,
+  remoteRepository,
+  roomLink,
+  type RoomRepository,
+} from "./remote";
 
 const game: Game = {
   bottomWind: "1",
@@ -36,7 +47,11 @@ const servers = new Map<string, RoomServer>();
 const peers = new Map<string, RoomSocket[]>();
 let now = 0;
 
-function createRoom(code: string, initial: Game = game): void {
+function createRoom(
+  code: string,
+  initial: Game = game,
+  expiry?: RoomExpiryStore,
+): void {
   let current = initial;
   const store: RoomStore = {
     get: () => Promise.resolve(current),
@@ -47,8 +62,22 @@ function createRoom(code: string, initial: Game = game): void {
   };
   servers.set(
     code,
-    new RoomServer(store, () => peers.get(code) ?? [], { now: () => now }),
+    new RoomServer(store, () => peers.get(code) ?? [], {
+      now: () => now,
+      expiry,
+    }),
   );
+}
+
+function memoryExpiry(): RoomExpiryStore {
+  let current: number | undefined;
+  return {
+    get: () => Promise.resolve(current),
+    set: (next) => {
+      current = next;
+      return Promise.resolve();
+    },
+  };
 }
 
 class FakeWebSocket {
@@ -164,6 +193,7 @@ afterEach(() => {
     repository.close();
   }
   opened.length = 0;
+  vi.unstubAllGlobals();
   globalThis.WebSocket = originalWebSocket;
 });
 
@@ -189,19 +219,22 @@ describe("remote repository against an in-memory room server", () => {
     });
   });
 
-  it.each(mutations)("broadcasts %s to another phone", async (_name, updated) => {
-    createRoom("ABCDEF");
-    const first = connect("ABCDEF");
-    const second = connect("ABCDEF");
-    expect(await first.getGame("ABCDEF")).toEqual(some(game));
-    expect(await second.getGame("ABCDEF")).toEqual(some(game));
+  it.each(mutations)(
+    "broadcasts %s to another phone",
+    async (_name, updated) => {
+      createRoom("ABCDEF");
+      const first = connect("ABCDEF");
+      const second = connect("ABCDEF");
+      expect(await first.getGame("ABCDEF")).toEqual(some(game));
+      expect(await second.getGame("ABCDEF")).toEqual(some(game));
 
-    await first.setGame("ABCDEF", updated);
+      await first.setGame("ABCDEF", updated);
 
-    await vi.waitFor(async () => {
-      expect(await second.getGame("ABCDEF")).toEqual(some(updated));
-    });
-  });
+      await vi.waitFor(async () => {
+        expect(await second.getGame("ABCDEF")).toEqual(some(updated));
+      });
+    },
+  );
 
   it("broadcasts a house-rules change to another phone", async () => {
     createRoom("ABCDEF");
@@ -241,6 +274,54 @@ describe("remote repository against an in-memory room server", () => {
 
   it("reports an unknown Room Code as absent", async () => {
     expect(await connect("ZZZZZZ").getGame("ZZZZZZ")).toEqual(none());
+  });
+
+  it("names an expired Room Code as expired, not missing", async () => {
+    createRoom("ABCDEF", game, memoryExpiry());
+    const client = connect("ABCDEF");
+    expect(await client.getGame("ABCDEF")).toEqual(some(game));
+
+    now = ROOM_TTL_MS;
+    await servers.get("ABCDEF")!.expire();
+
+    await vi.waitFor(() =>
+      expect(client.getStatus()).toEqual({ t: "expired" }),
+    );
+    expect(await client.getGame("ABCDEF")).toEqual(none());
+  });
+});
+
+describe("starting a new Game from inside a Room", () => {
+  it("creates a new Room with the same settings and leaves the old Room reachable", async () => {
+    const codes = ["AAAAA2", "AAAAA3"];
+    let next = 0;
+    vi.stubGlobal("window", {
+      location: { origin: "https://example.test", pathname: "/" },
+    });
+    vi.stubGlobal("fetch", (_url: string, init: { body: string }) => {
+      const code = codes[next++];
+      createRoom(code, JSON.parse(init.body) as Game);
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ code }),
+      });
+    });
+
+    const current = {
+      ...game,
+      round: 2,
+      scores: [30000, 24000, 21000, 25000],
+    };
+    const oldCode = await createRoomOnServer(current);
+    const fresh = newGame(current.settings);
+    const newCode = await createRoomOnServer(fresh);
+
+    expect(newCode).not.toBe(oldCode);
+    expect(roomLink(newCode)).toContain(newCode);
+    expect(roomLink(newCode)).not.toBe(roomLink(oldCode));
+    expect(await connect(oldCode).getGame(oldCode)).toEqual(some(current));
+    expect(await connect(newCode).getGame(newCode)).toEqual(some(fresh));
+    expect(fresh.settings).toEqual(current.settings);
   });
 });
 

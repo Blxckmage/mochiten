@@ -6,6 +6,8 @@ export const ROOM_CODE_LENGTH = 6;
 export const ROOM_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
 export const ROOM_INITIAL_VERSION = 0;
+// Tunable Room timing: #1 calls this a starting value, not a contract.
+export const ROOM_TTL_MS = 12 * 60 * 60 * 1000;
 // Tunable Pen timing: #1 calls these starting values, not contracts.
 export const PEN_TTL_MS = 30_000;
 export const PEN_HEARTBEAT_MS = 10_000;
@@ -38,6 +40,7 @@ export type ClientRoomMessage =
 
 export type RoomErrorCode =
   | "room-not-found"
+  | "room-expired"
   | "invalid-message"
   | "protocol-mismatch";
 
@@ -81,6 +84,15 @@ export interface RoomStore {
   set: (game: Game) => Promise<void>;
 }
 
+// Epoch milliseconds at which an idle Room expires.
+export type RoomDeadline = number;
+
+// The Durable Object persists the idle deadline, so a restart cannot reset it.
+export interface RoomExpiryStore {
+  get: () => Promise<RoomDeadline | undefined>;
+  set: (expiresAt: RoomDeadline) => Promise<void>;
+}
+
 export interface PenView {
   holder: ClientId | null;
   clientId: ClientId | null;
@@ -120,6 +132,9 @@ export interface RoomContext {
   version: VersionState;
   writeBarrier: WriteBarrier;
   now: () => number;
+  // Absent when the caller does not own a Room lifetime, such as a protocol
+  // test that only exercises the Pen and Version.
+  expiry?: { expiresAt: RoomDeadline; extend: () => Promise<void> };
 }
 
 export interface RoomDelivery {
@@ -136,6 +151,26 @@ function expirePen(ctx: RoomContext): RoomDelivery[] {
   penState.holder = null;
   penState.expiresAt = 0;
   return [{ target: null, message: { t: "pen", holder: null } }];
+}
+
+function hasExpired(expiresAt: RoomDeadline, now: number): boolean {
+  return expiresAt !== 0 && now >= expiresAt;
+}
+
+function isRoomExpired(ctx: RoomContext): boolean {
+  return ctx.expiry != null && hasExpired(ctx.expiry.expiresAt, ctx.now());
+}
+
+// The one place that builds the named expiry error. A late Client message and
+// an alarm both answer through here, so the wording cannot drift apart.
+function roomExpiredError(target: ClientId | null): RoomDelivery {
+  return { target, message: { t: "error", code: "room-expired" } };
+}
+
+// Any Client activity postpones the idle deadline. An expired Room is checked
+// before this runs, so a late message cannot revive it.
+async function touchRoom(ctx: RoomContext): Promise<void> {
+  await ctx.expiry?.extend();
 }
 
 function blocked(client: ClientId, holder: ClientId | null): RoomDelivery[] {
@@ -177,6 +212,9 @@ export async function handleRoomMessage(
   message: ClientRoomMessage,
   client: ClientId,
 ): Promise<RoomDelivery[]> {
+  if (isRoomExpired(ctx)) {
+    return [roomExpiredError(client)];
+  }
   const expired = expirePen(ctx);
   if (message.t === "hello") {
     if (message.protocol !== ROOM_PROTOCOL_VERSION) {
@@ -184,6 +222,7 @@ export async function handleRoomMessage(
         { target: client, message: { t: "error", code: "protocol-mismatch" } },
       ];
     }
+    await touchRoom(ctx);
     const game = await currentGame(ctx);
     return game
       ? [
@@ -202,6 +241,7 @@ export async function handleRoomMessage(
           },
         ];
   }
+  await touchRoom(ctx);
   if (message.t === "acquire") {
     if (ctx.penState.holder != null && ctx.penState.holder !== client) {
       return [...expired, ...blocked(client, ctx.penState.holder)];
@@ -318,15 +358,19 @@ export class RoomServer {
   private now: () => number;
   private nextClient = 1;
   private writeBarrier = createWriteBarrier();
+  private expiryStore: RoomExpiryStore | undefined;
+  private expiresAt: RoomDeadline = 0;
+  private expiryReady: Promise<void> | null = null;
 
   constructor(
     store: RoomStore,
     sockets: () => RoomSocket[],
-    options: { now?: () => number } = {},
+    options: { now?: () => number; expiry?: RoomExpiryStore } = {},
   ) {
     this.store = store;
     this.sockets = sockets;
     this.now = options.now ?? Date.now;
+    this.expiryStore = options.expiry;
   }
 
   private context(): RoomContext {
@@ -336,6 +380,19 @@ export class RoomServer {
       version: this.versionState,
       writeBarrier: this.writeBarrier,
       now: this.now,
+      expiry: this.expiryStore
+        ? {
+            expiresAt: this.expiresAt,
+            extend: async () => {
+              // A Room Code that was never created has no lifetime to extend.
+              if (this.expiresAt === 0) {
+                return;
+              }
+              this.expiresAt = this.now() + ROOM_TTL_MS;
+              await this.expiryStore!.set(this.expiresAt);
+            },
+          }
+        : undefined,
     };
   }
 
@@ -367,11 +424,72 @@ export class RoomServer {
   }
 
   get alarmAt(): number | null {
-    return this.penState.holder == null ? null : this.penState.expiresAt;
+    const pen = this.penState.holder == null ? null : this.penState.expiresAt;
+    const room =
+      this.expiresAt === 0 || this.isExpired() ? null : this.expiresAt;
+    if (pen == null) {
+      return room;
+    }
+    return room == null ? pen : Math.min(pen, room);
   }
 
-  expire(now: number = this.now()): void {
-    this.deliver(expirePen({ ...this.context(), now: () => now }));
+  isExpired(now: number = this.now()): boolean {
+    return this.expiryStore != null && hasExpired(this.expiresAt, now);
+  }
+
+  // The Worker calls this once when a Room is created so an abandoned Room
+  // still gets an alarm even if no Client ever connects.
+  start(): Promise<void> {
+    return this.ensureExpiry();
+  }
+
+  private ensureExpiry(): Promise<void> {
+    const store = this.expiryStore;
+    if (store == null) {
+      return Promise.resolve();
+    }
+    const pending = this.expiryReady;
+    if (pending != null) {
+      return pending;
+    }
+    // Coalesce concurrent reads, but never cache a finished one: a Client may
+    // look up a Room before that Room is created, and creation must still
+    // give it a lifetime.
+    const ready = (async () => {
+      const stored = await store.get();
+      if (stored != null) {
+        this.expiresAt = stored;
+        return;
+      }
+      // A Room Code that was never created has no lifetime.
+      if ((await this.store.get()) == null) {
+        return;
+      }
+      this.expiresAt = this.now() + ROOM_TTL_MS;
+      await store.set(this.expiresAt);
+    })();
+    this.expiryReady = ready;
+    const forget = () => {
+      if (this.expiryReady === ready) {
+        this.expiryReady = null;
+      }
+    };
+    void ready.then(forget, forget);
+    return ready;
+  }
+
+  async expire(now: number = this.now()): Promise<void> {
+    await this.ensureExpiry();
+    const expiredRoom = this.isExpired(now);
+    if (expiredRoom) {
+      this.penState.holder = null;
+      this.penState.expiresAt = 0;
+    }
+    const deliveries = expirePen({ ...this.context(), now: () => now });
+    if (expiredRoom) {
+      deliveries.push(roomExpiredError(null));
+    }
+    this.deliver(deliveries);
   }
 
   disconnect(socket: RoomSocket): void {
@@ -387,6 +505,10 @@ export class RoomServer {
 
   connect(socket: RoomSocket): ClientId {
     const client = this.register(socket);
+    if (this.isExpired()) {
+      this.deliver([roomExpiredError(client)]);
+      return client;
+    }
     socket.send(JSON.stringify({ t: "welcome", clientId: client }));
     return client;
   }
@@ -402,6 +524,7 @@ export class RoomServer {
       socket.send(JSON.stringify({ t: "error", code: "invalid-message" }));
       return;
     }
+    await this.ensureExpiry();
     const client = this.register(socket);
     this.deliver(await handleRoomMessage(this.context(), parsed, client));
   }

@@ -131,7 +131,6 @@ function CompassWithGame({
         onClose={() => setOpenShareDialog(false)}
       />
     ) : null;
-
   const { roundWind, round, repeats, scores, riichi, riichiSticks, settings } =
     game;
 
@@ -143,6 +142,16 @@ function CompassWithGame({
   const [openDrawDialog, setOpenDrawDialog] = useState(false);
   const [openAdvancedDialog, setOpenAdvancedDialog] = useState(false);
   const [openNewRoomDialog, setOpenNewRoomDialog] = useState(false);
+
+  // Inside a Room the dialog starts from that Room's house rules; on the local
+  // Compass it starts from the defaults.
+  const newRoomDialog = (
+    <NewCompassDialog
+      room
+      settings={roomCode ? game.settings : undefined}
+      onClose={() => setOpenNewRoomDialog(false)}
+    />
+  );
 
   const actionInProgress =
     winner != null ||
@@ -283,13 +292,11 @@ function CompassWithGame({
         <AdvancedDialog
           gameId={id}
           game={game}
-          onNewRoom={roomCode ? undefined : () => setOpenNewRoomDialog(true)}
+          onNewRoom={() => setOpenNewRoomDialog(true)}
           onClose={() => setOpenAdvancedDialog(false)}
         />
       )}
-      {openNewRoomDialog && (
-        <NewCompassDialog room onClose={() => setOpenNewRoomDialog(false)} />
-      )}
+      {openNewRoomDialog && newRoomDialog}
       {shareDialog}
       <div
         data-1c1
@@ -523,13 +530,11 @@ function CompassWithGame({
         <AdvancedDialog
           gameId={id}
           game={game}
-          onNewRoom={roomCode ? undefined : () => setOpenNewRoomDialog(true)}
+          onNewRoom={() => setOpenNewRoomDialog(true)}
           onClose={() => setOpenAdvancedDialog(false)}
         />
       )}
-      {openNewRoomDialog && (
-        <NewCompassDialog room onClose={() => setOpenNewRoomDialog(false)} />
-      )}
+      {openNewRoomDialog && newRoomDialog}
       {shareDialog}
     </div>
   );

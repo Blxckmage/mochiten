@@ -7,6 +7,8 @@ import {
   isRoomCode,
   ROOM_CODE_ALPHABET,
   ROOM_PROTOCOL_VERSION,
+  ROOM_TTL_MS,
+  type RoomExpiryStore,
   RoomServer,
   type RoomSocket,
   type RoomStore,
@@ -48,6 +50,17 @@ function memoryStore(initial?: Game | null): RoomStore {
   };
 }
 
+function memoryExpiry(initial?: number): RoomExpiryStore {
+  let current = initial;
+  return {
+    get: () => Promise.resolve(current),
+    set: (next) => {
+      current = next;
+      return Promise.resolve();
+    },
+  };
+}
+
 type FakeSocket = RoomSocket & { received: ServerRoomMessage[] };
 
 function socket(): FakeSocket {
@@ -63,10 +76,12 @@ function harness(
   initial: Game | null = game,
   now: () => number = Date.now,
   store: RoomStore | undefined = undefined,
+  expiry: RoomExpiryStore | undefined = undefined,
 ) {
   const sockets: FakeSocket[] = [];
   const server = new RoomServer(store ?? memoryStore(initial), () => sockets, {
     now,
+    expiry,
   });
   const join = async () => {
     const next = socket();
@@ -383,7 +398,7 @@ describe("the Pen", () => {
     now = 20_000;
     await server.receive(holder.socket, JSON.stringify({ t: "heartbeat" }));
     now = 40_000;
-    server.expire();
+    await server.expire();
 
     expect(viewer.socket.received).not.toContainEqual({
       t: "pen",
@@ -405,7 +420,7 @@ describe("the Pen", () => {
     expect(server.alarmAt).toBe(30_000);
 
     now = 30_000;
-    server.expire();
+    await server.expire();
 
     expect(viewer.socket.received).toContainEqual({ t: "pen", holder: null });
     expect(server.alarmAt).toBe(null);
@@ -596,5 +611,129 @@ describe("the Version", () => {
     expect(isClientRoomMessage({ t: "mutate", game, version: "new" })).toBe(
       false,
     );
+  });
+});
+
+describe("Room expiry", () => {
+  // alarmAt is the public value the Worker uses to set the Durable Object
+  // alarm. Behaviour tests below assert Client replies, not this scheduler.
+  it("schedules the alarm for the idle deadline", async () => {
+    const { server } = harness(game, () => 0, undefined, memoryExpiry());
+    await server.start();
+
+    expect(server.alarmAt).toBe(ROOM_TTL_MS);
+  });
+
+  it("names an expired Room Code after 12 hours idle", async () => {
+    let now = 0;
+    const expiry = memoryExpiry();
+    const { server, join } = harness(game, () => now, undefined, expiry);
+    const client = await join();
+
+    now = ROOM_TTL_MS - 1;
+    await server.expire();
+    expect(client.socket.received).not.toContainEqual({
+      t: "error",
+      code: "room-expired",
+    });
+
+    now = ROOM_TTL_MS;
+    await server.expire();
+    expect(client.socket.received).toContainEqual({
+      t: "error",
+      code: "room-expired",
+    });
+
+    const late = await join();
+    expect(late.socket.received).toContainEqual({
+      t: "error",
+      code: "room-expired",
+    });
+    expect(late.socket.received).not.toContainEqual({
+      t: "error",
+      code: "room-not-found",
+    });
+  });
+
+  it("keeps an active Room alive past 12 hours", async () => {
+    let now = 0;
+    const expiry = memoryExpiry();
+    const { server, join } = harness(game, () => now, undefined, expiry);
+    const client = await join();
+
+    now = ROOM_TTL_MS - 1;
+    await server.receive(client.socket, JSON.stringify({ t: "heartbeat" }));
+
+    now = ROOM_TTL_MS;
+    await server.expire();
+    expect(client.socket.received).not.toContainEqual({
+      t: "error",
+      code: "room-expired",
+    });
+
+    now = ROOM_TTL_MS * 2 - 1;
+    await server.expire();
+    expect(client.socket.received).toContainEqual({
+      t: "error",
+      code: "room-expired",
+    });
+  });
+
+  it("keeps an idle Room's expiry across a server restart", async () => {
+    let now = 0;
+    const store = memoryStore(game);
+    const expiry = memoryExpiry();
+    const first = harness(game, () => now, store, expiry);
+    await first.join();
+
+    now = ROOM_TTL_MS;
+    const restarted = harness(game, () => now, store, expiry);
+    const late = await restarted.join();
+
+    expect(late.socket.received).toContainEqual({
+      t: "error",
+      code: "room-expired",
+    });
+  });
+
+  it("does not give an unknown Room Code a lifetime", async () => {
+    let now = 0;
+    const { join } = harness(null, () => now, undefined, memoryExpiry());
+    const first = await join();
+    expect(first.socket.received).toContainEqual({
+      t: "error",
+      code: "room-not-found",
+    });
+
+    now = ROOM_TTL_MS;
+    const late = await join();
+    expect(late.socket.received).toContainEqual({
+      t: "error",
+      code: "room-not-found",
+    });
+  });
+
+  it("starts a lifetime when the Room is created after a lookup", async () => {
+    let now = 0;
+    const store = memoryStore(null);
+    const expiry = memoryExpiry();
+    const { server, join } = harness(null, () => now, store, expiry);
+
+    await server.start();
+    await store.set(game);
+
+    const client = await join();
+    expect(client.socket.received).toContainEqual({
+      t: "state",
+      game,
+      pen: null,
+    });
+
+    now = ROOM_TTL_MS;
+    await server.expire();
+    expect(client.socket.received).toContainEqual({
+      t: "error",
+      code: "room-expired",
+    });
   });
 });
