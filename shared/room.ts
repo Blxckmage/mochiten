@@ -292,6 +292,8 @@ export class RoomServer {
   private versionState = createVersionState();
   private now: () => number;
   private nextClient = 1;
+  private tail: Promise<void> = Promise.resolve();
+  private inFlight = 0;
 
   constructor(
     store: RoomStore,
@@ -375,7 +377,31 @@ export class RoomServer {
       socket.send(JSON.stringify({ t: "error", code: "invalid-message" }));
       return;
     }
-    const client = this.register(socket);
-    this.deliver(await handleRoomMessage(this.context(), parsed, client));
+    const message = parsed;
+    // A one-tap arriving while the Room is busy must be told the Pen is taken
+    // instead of being queued behind a write it cannot safely be based on.
+    if (this.inFlight > 0 && message.t === "one-tap") {
+      const client = this.register(socket);
+      this.deliver([
+        {
+          target: client,
+          message: { t: "blocked", holder: this.penState.holder },
+        },
+      ]);
+      return;
+    }
+    // One Room, one writer: handle messages in arrival order so a Version
+    // check cannot interleave with an earlier write's store.set.
+    this.inFlight += 1;
+    const next = this.tail.then(async () => {
+      try {
+        const client = this.register(socket);
+        this.deliver(await handleRoomMessage(this.context(), message, client));
+      } finally {
+        this.inFlight -= 1;
+      }
+    });
+    this.tail = next.catch(() => {});
+    return next;
   }
 }
