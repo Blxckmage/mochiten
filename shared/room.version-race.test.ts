@@ -61,6 +61,15 @@ async function join(server: RoomServer, sockets: FakeSocket[]) {
   return { socket: client, clientId };
 }
 
+function stateGamesOf(messages: ServerRoomMessage[]): Game[] {
+  return messages
+    .filter(
+      (message): message is Extract<ServerRoomMessage, { t: "state" }> =>
+        message.t === "state",
+    )
+    .map((message) => message.game);
+}
+
 describe("concurrent writes to a Room", () => {
   it("refuses a mutation that became stale while an earlier write was in flight", async () => {
     const gate = deferred();
@@ -105,11 +114,7 @@ describe("concurrent writes to a Room", () => {
     // A late joiner reads the Room through the hello handshake, not storage.
     const lateJoiner = await join(server, sockets);
     const messages = [...holder.socket.received, ...lateJoiner.socket.received];
-    const stateGames = messages
-      .filter((message): message is Extract<ServerRoomMessage, { t: "state" }> =>
-        message.t === "state",
-      )
-      .map((message) => message.game);
+    const stateGames = stateGamesOf(messages);
 
     expect(messages).toContainEqual({ t: "version", version: 1 });
     expect(stateGames).toContainEqual(firstWrite);
@@ -128,11 +133,11 @@ describe("concurrent writes to a Room", () => {
     await Promise.all([
       server.receive(
         first.socket,
-        JSON.stringify({ t: "one-tap", game: firstGame }),
+        JSON.stringify({ t: "one-tap", game: firstGame, version: 0 }),
       ),
       server.receive(
         second.socket,
-        JSON.stringify({ t: "one-tap", game: secondGame }),
+        JSON.stringify({ t: "one-tap", game: secondGame, version: 0 }),
       ),
     ]);
 
@@ -141,11 +146,7 @@ describe("concurrent writes to a Room", () => {
       (message): message is Extract<ServerRoomMessage, { t: "blocked" }> =>
         message.t === "blocked",
     );
-    const stateGames = messages
-      .filter((message): message is Extract<ServerRoomMessage, { t: "state" }> =>
-        message.t === "state",
-      )
-      .map((message) => message.game);
+    const stateGames = stateGamesOf(messages);
     expect(blocked).toHaveLength(1);
     expect([first.clientId, second.clientId]).toContain(blocked[0].holder);
 

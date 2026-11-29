@@ -149,6 +149,15 @@ async function currentGame(ctx: RoomContext): Promise<Game | undefined> {
   return ctx.store.get();
 }
 
+// Advance the Version in the same synchronous step as the check that
+// authorised the write, then hold reads until the Game write has landed.
+async function commitWrite(ctx: RoomContext, game: Game): Promise<void> {
+  ctx.version.value += 1;
+  const write = ctx.store.set(game);
+  ctx.writeBarrier.current = write;
+  await write;
+}
+
 // The Version travels just before its state so a Client acting on that state
 // already knows which Version the write must be based on.
 function stateWithVersion(
@@ -242,9 +251,18 @@ export async function handleRoomMessage(
     ctx.penState.expiresAt = 0;
     return [...expired, { target: null, message: { t: "pen", holder: null } }];
   }
-  // From here the message is a mutation. A write based on an older Version is
-  // refused before anything is stored, and answers with the current Game so
-  // the Client replaces its view instead of retrying the same write.
+  // From here the message is a mutation. A one-tap from a Viewer is told who
+  // holds the Pen before any Version check, so a simultaneous tap is denied
+  // by name rather than answered with a silent state resync.
+  if (
+    message.t === "one-tap" &&
+    ctx.penState.holder != null &&
+    ctx.penState.holder !== client
+  ) {
+    return [...expired, ...blocked(client, ctx.penState.holder)];
+  }
+  // A write based on an older Version is refused before anything is stored,
+  // and answers with the current Game so the Client replaces its view.
   if (message.version !== undefined && message.version !== ctx.version.value) {
     const current = await currentGame(ctx);
     return current
@@ -262,23 +280,11 @@ export async function handleRoomMessage(
           { target: client, message: { t: "error", code: "room-not-found" } },
         ];
   }
-  if (
-    message.t === "one-tap" &&
-    ctx.penState.holder != null &&
-    ctx.penState.holder !== client
-  ) {
-    return [...expired, ...blocked(client, ctx.penState.holder)];
-  }
   if (message.t === "one-tap") {
     // Reserve before the async write: two one-taps must not both apply.
     ctx.penState.holder = client;
     ctx.penState.expiresAt = ctx.now() + PEN_TTL_MS;
-    // Advance the Version in the same synchronous step as the check above,
-    // then let reads wait for the Game write to land before they see it.
-    ctx.version.value += 1;
-    const write = ctx.store.set(message.game);
-    ctx.writeBarrier.current = write;
-    await write;
+    await commitWrite(ctx, message.game);
     if (ctx.penState.holder === client) {
       ctx.penState.holder = null;
       ctx.penState.expiresAt = 0;
@@ -291,10 +297,7 @@ export async function handleRoomMessage(
   if (ctx.penState.holder !== client) {
     return [...expired, ...blocked(client, ctx.penState.holder)];
   }
-  ctx.version.value += 1;
-  const write = ctx.store.set(message.game);
-  ctx.writeBarrier.current = write;
-  await write;
+  await commitWrite(ctx, message.game);
   ctx.penState.expiresAt = ctx.now() + PEN_TTL_MS;
   return [
     ...expired,
