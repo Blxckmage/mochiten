@@ -1,8 +1,11 @@
+import "fake-indexeddb/auto";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DefaultSettings, type Game } from "../../shared/game";
 import { RoomServer, type RoomSocket, type RoomStore } from "../../shared/room";
 import { none, some } from "../lib/option";
+import { repository as localRepository } from "./dexie/db";
 import { remoteRepository, type RoomRepository } from "./remote";
 
 const game: Game = {
@@ -15,6 +18,19 @@ const game: Game = {
   riichi: [false, false, false, false],
   settings: DefaultSettings,
 };
+
+// The five mutations #3 requires to broadcast, expressed as the Game a Client
+// writes through IRepository.
+const mutations: Array<[string, Game]> = [
+  ["a win", { ...game, scores: [30000, 24000, 21000, 25000] }],
+  ["a draw", { ...game, round: 3, repeats: 1 }],
+  [
+    "a riichi toggle",
+    { ...game, riichi: [false, true, false, false], riichiSticks: 2 },
+  ],
+  ["a manual score edit", { ...game, scores: [25500, 24500, 25000, 25000] }],
+  ["a round advance", { ...game, round: 2, roundWind: "2" }],
+];
 
 const servers = new Map<string, RoomServer>();
 const peers = new Map<string, RoomSocket[]>();
@@ -171,6 +187,56 @@ describe("remote repository against an in-memory room server", () => {
     await vi.waitFor(async () => {
       expect(await second.getGame("ABCDEF")).toEqual(some(updated));
     });
+  });
+
+  it.each(mutations)("broadcasts %s to another phone", async (_name, updated) => {
+    createRoom("ABCDEF");
+    const first = connect("ABCDEF");
+    const second = connect("ABCDEF");
+    expect(await first.getGame("ABCDEF")).toEqual(some(game));
+    expect(await second.getGame("ABCDEF")).toEqual(some(game));
+
+    await first.setGame("ABCDEF", updated);
+
+    await vi.waitFor(async () => {
+      expect(await second.getGame("ABCDEF")).toEqual(some(updated));
+    });
+  });
+
+  it("broadcasts a house-rules change to another phone", async () => {
+    createRoom("ABCDEF");
+    const first = connect("ABCDEF");
+    const second = connect("ABCDEF");
+    const settings = { ...DefaultSettings, kiriageMangan: true };
+
+    await first.setSettings("ABCDEF", settings);
+
+    await vi.waitFor(async () => {
+      const current = await second.getGame("ABCDEF");
+      expect(current.ok && current.value.settings).toEqual(settings);
+    });
+  });
+
+  it("restores the current Compass after a phone reload", async () => {
+    createRoom("ABCDEF");
+    const first = connect("ABCDEF");
+    expect(await first.getGame("ABCDEF")).toEqual(some(game));
+    const updated = { ...game, scores: [30000, 24000, 21000, 25000] };
+    await first.setGame("ABCDEF", updated);
+    first.close();
+
+    const reloaded = connect("ABCDEF");
+    expect(await reloaded.getGame("ABCDEF")).toEqual(some(updated));
+  });
+
+  it("leaves the local Compass data intact after leaving a Room", async () => {
+    await localRepository.setGame("$tools", game);
+    createRoom("ABCDEF");
+    const room = connect("ABCDEF");
+    expect(await room.getGame("ABCDEF")).toEqual(some(game));
+    room.close();
+
+    expect(await localRepository.getGame("$tools")).toEqual(some(game));
   });
 
   it("reports an unknown Room Code as absent", async () => {

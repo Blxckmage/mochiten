@@ -24,6 +24,19 @@ const game: Game = {
   settings: DefaultSettings,
 };
 
+// The five mutations #3 requires to broadcast, each expressed as the Game a
+// Client would send across the seam (no private functions, no storage peeking).
+const mutations: Array<[string, Game]> = [
+  ["a win", { ...game, scores: [30000, 24000, 21000, 25000] }],
+  ["a draw", { ...game, round: 3, repeats: 1 }],
+  [
+    "a riichi toggle",
+    { ...game, riichi: [false, true, false, false], riichiSticks: 2 },
+  ],
+  ["a manual score edit", { ...game, scores: [25500, 24500, 25000, 25000] }],
+  ["a round advance", { ...game, round: 2, roundWind: "2" }],
+];
+
 function memoryStore(initial?: Game | null): RoomStore {
   let current = initial;
   return {
@@ -124,10 +137,93 @@ describe("room protocol", () => {
     }
   });
 
+  it.each(mutations)(
+    "broadcasts %s to every Client and to a late joiner",
+    async (_name, updated) => {
+      const { server, join } = harness();
+      const holder = await join();
+      const viewer = await join();
+      await server.receive(holder.socket, JSON.stringify({ t: "acquire" }));
+
+      await server.receive(
+        holder.socket,
+        JSON.stringify({ t: "mutate", game: updated }),
+      );
+
+      for (const client of [holder, viewer]) {
+        expect(client.socket.received).toContainEqual({
+          t: "state",
+          game: updated,
+          pen: holder.clientId,
+        });
+      }
+      const late = await join();
+      expect(late.socket.received).toContainEqual({
+        t: "state",
+        game: updated,
+        pen: holder.clientId,
+      });
+    },
+  );
+
   it("refuses a malformed Game", () => {
     expect(
       isClientRoomMessage({ t: "mutate", game: { ...game, scores: "oops" } }),
     ).toBe(false);
+  });
+
+  it("names an unknown protocol version instead of half-working", async () => {
+    const sockets: FakeSocket[] = [];
+    const server = new RoomServer(memoryStore(), () => sockets);
+    const client = socket();
+    sockets.push(client);
+    server.connect(client);
+
+    await server.receive(client, JSON.stringify({ t: "hello", protocol: 999 }));
+
+    expect(client.received).toContainEqual({
+      t: "error",
+      code: "protocol-mismatch",
+    });
+  });
+
+  it("names a malformed message and a malformed Game", async () => {
+    const sockets: FakeSocket[] = [];
+    const server = new RoomServer(memoryStore(), () => sockets);
+    const client = socket();
+    sockets.push(client);
+
+    await server.receive(client, "{not json");
+    await server.receive(
+      client,
+      JSON.stringify({ t: "mutate", game: { ...game, scores: "oops" } }),
+    );
+
+    expect(client.received).toContainEqual({
+      t: "error",
+      code: "invalid-message",
+    });
+  });
+
+  it("keeps the Game when the room server restarts over the same store", async () => {
+    const store = memoryStore();
+    const first = harness(game, Date.now, store);
+    const holder = await first.join();
+    const updated = { ...game, scores: [30000, 24000, 21000, 25000] };
+    await first.server.receive(holder.socket, JSON.stringify({ t: "acquire" }));
+    await first.server.receive(
+      holder.socket,
+      JSON.stringify({ t: "mutate", game: updated }),
+    );
+
+    const restarted = harness(game, Date.now, store);
+    const reloaded = await restarted.join();
+
+    expect(reloaded.socket.received).toContainEqual({
+      t: "state",
+      game: updated,
+      pen: null,
+    });
   });
 
   it("generates six-character codes without look-alikes", () => {
