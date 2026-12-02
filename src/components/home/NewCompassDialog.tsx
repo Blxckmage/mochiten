@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
@@ -13,7 +13,7 @@ import {
 import { createRoom } from "../../data/remote";
 import useLocalStorage from "../../hooks/useLocalStorage";
 import { NICKNAME_STORAGE_KEY } from "../../lib/nickname";
-import { readDeviceSeat, writeDeviceSeat } from "../../lib/seat";
+import { writeDeviceSeat } from "../../lib/seat";
 import { type CompassState } from "../../lib/states";
 import { useDb } from "../../providers/DbProvider";
 import Button from "../Button";
@@ -45,12 +45,6 @@ export function NewCompassDialog({
   const [newCompassSettings, setNewCompassSettings] = useState(settings);
   const [creationFailed, setCreationFailed] = useState(false);
   const initialScoreInputRef = useRef<HTMLInputElement | null>(null);
-
-  // The chosen seat is device-remembered (issue #19), so it is persisted here.
-  // Leaving a Room must not clear it.
-  useEffect(() => {
-    writeDeviceSeat(newCompassBottomWind);
-  }, [newCompassBottomWind]);
 
   const [useFourWayCompass, setUseFourWayCompass] =
     useLocalStorage("useFourWayCompass");
