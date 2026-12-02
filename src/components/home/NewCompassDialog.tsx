@@ -56,7 +56,12 @@ export function NewCompassDialog({
       bottomWind: newCompassBottomWind,
     });
     if (room) {
-      setNickname(nickname?.trim() || null);
+      const label = nickname?.trim();
+      if (!label) {
+        setCreationFailed(true);
+        return;
+      }
+      setNickname(label);
       try {
         const code = await createRoom(game);
         void navigate(`/room/${code}`, {

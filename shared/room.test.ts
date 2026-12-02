@@ -88,13 +88,15 @@ function harness(
     const next = socket();
     sockets.push(next);
     const clientId = server.connect(next);
+    // Nickname is now required; default to "Player" for tests if not provided.
+    const label = nickname ?? "Player";
     await server.receive(
       next,
-      JSON.stringify(
-        nickname === undefined
-          ? { t: "hello", protocol: ROOM_PROTOCOL_VERSION }
-          : { t: "hello", protocol: ROOM_PROTOCOL_VERSION, nickname },
-      ),
+      JSON.stringify({
+        t: "hello",
+        protocol: ROOM_PROTOCOL_VERSION,
+        nickname: label,
+      }),
     );
     return { socket: next, clientId };
   };
@@ -255,24 +257,26 @@ describe("room protocol", () => {
 });
 
 describe("Presence and Nickname", () => {
-  it("gives a Client that joins without a Nickname the default Phone N label", async () => {
+  it("rejects a blank Nickname with an error", async () => {
     const { join } = harness();
-    const client = await join();
+    const socket = new (class {
+      received: ServerRoomMessage[] = [];
+      send(data: string) {
+        this.received.push(JSON.parse(data) as ServerRoomMessage);
+      }
+    })();
+    const server = new RoomServer(memoryStore(game), () => [socket]);
+    const clientId = server.connect(socket);
 
-    expect(client.socket.received).toContainEqual({
-      t: "presence",
-      clients: [{ clientId: client.clientId, nickname: "Phone 1" }],
-    });
-  });
+    // Send hello with blank nickname (should fail)
+    await server.receive(socket, JSON.stringify({
+      t: "hello",
+      protocol: ROOM_PROTOCOL_VERSION,
+      nickname: "   ",
+    }));
 
-  it("keeps the default when a joining Client offers a blank Nickname", async () => {
-    const { join } = harness();
-    const client = await join("   ");
-
-    expect(client.socket.received).toContainEqual({
-      t: "presence",
-      clients: [{ clientId: client.clientId, nickname: "Phone 1" }],
-    });
+    // Should get an error message, not state + presence
+    expect(socket.received.some(m => m.t === "error")).toBe(true);
   });
 
   it("broadcasts every Client's chosen Nickname in the presence list", async () => {
@@ -304,11 +308,11 @@ describe("Presence and Nickname", () => {
     });
   });
 
-  it("resolves the Pen badge label by ClientId, falling back to Phone N", () => {
+  it("resolves the Pen badge label by ClientId, returning null if not in presence", () => {
     expect(
       nicknameOf([{ clientId: "phone-2", nickname: "Bob" }], "phone-2"),
     ).toBe("Bob");
-    expect(nicknameOf([], "phone-3")).toBe("Phone 3");
+    expect(nicknameOf([], "phone-3")).toBe(null);
     expect(nicknameOf([{ clientId: "phone-1", nickname: "Alice" }], null)).toBe(
       null,
     );

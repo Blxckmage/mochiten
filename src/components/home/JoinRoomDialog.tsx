@@ -13,9 +13,7 @@ export function JoinRoomDialog({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const [code, setCode] = useState("");
   const [invalid, setInvalid] = useState(false);
-  // Optional label for this device. Leaving it blank keeps the "Phone N"
-  // default the Room assigns; the value is saved before navigation so the
-  // repository sends it in hello. It grants nothing and selects no Seat.
+  // A Nickname is a device-local label, not an account or Seat; it must be set.
   const [nickname, setNickname] = useLocalStorage(NICKNAME_STORAGE_KEY);
 
   const submit = () => {
@@ -25,7 +23,11 @@ export function JoinRoomDialog({ onClose }: { onClose: () => void }) {
       return;
     }
     const label = nickname?.trim();
-    setNickname(label || null);
+    if (!label) {
+      setInvalid(true);
+      return;
+    }
+    setNickname(label);
     void navigate(`/room/${normalized}`, { replace: true });
   };
 

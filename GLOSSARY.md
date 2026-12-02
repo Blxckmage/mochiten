@@ -45,7 +45,7 @@ A Viewer claiming the Pen from its current holder.
 _Avoid_: Steal, claim, request
 
 **Nickname**:
-The optional, device-remembered label a Client shows in the presence list and while holding the Pen. Defaults to "Phone N". Not an account, not a Seat, and no permission.
+The required, device-remembered label a Client shows in the presence list and while holding the Pen. Not an account, not a Seat, and no permission.
 _Avoid_: Username, account, player name
 
 **Version**:

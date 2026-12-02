@@ -186,8 +186,8 @@
     "yourSeatWind": "Your Seat Wind",
     "newRoom": "New Room",
     "joinRoom": "Join Room",
-    "nickname": "Nickname (optional)",
-    "nicknamePlaceholder": "Phone N (default)",
+    "nickname": "Nickname",
+    "nicknamePlaceholder": "e.g. Alice",
     "enterRoomCode": "Enter the six-character Room Code.",
     "invalidRoomCode": "Enter a six-character Room Code.",
     "createRoomFailed": "Could not create the Room."

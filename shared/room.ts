@@ -145,15 +145,8 @@ export function createWriteBarrier(): WriteBarrier {
 // A Client without a device Nickname is labelled after the phone number the
 // Room assigned it: "Phone N" where N is that Client number. This number is a
 // Client identity, not a Seat.
-export function defaultNickname(clientId: ClientId): string {
-  const number = clientId.startsWith("phone-")
-    ? clientId.slice("phone-".length)
-    : "";
-  return number === "" ? "Phone N" : `Phone ${number}`;
-}
-
-// Labels are looked up by ClientId, never by a Seat. A holder whose socket is
-// already gone still gets the deterministic default rather than a Seat name.
+// Labels are looked up by ClientId, never by a Seat. The presence list must
+// always have an entry for the holder; if the socket is gone, the holder is null.
 export function nicknameOf(
   presence: PresenceEntry[],
   clientId: ClientId | null,
@@ -161,10 +154,7 @@ export function nicknameOf(
   if (clientId == null) {
     return null;
   }
-  return (
-    presence.find((entry) => entry.clientId === clientId)?.nickname ??
-    defaultNickname(clientId)
-  );
+  return presence.find((entry) => entry.clientId === clientId)?.nickname ?? null;
 }
 
 export interface PresenceState {
@@ -193,11 +183,14 @@ export function presenceDelivery(state: PresenceState): RoomDelivery[] {
   ];
 }
 
-// An absent or blank Nickname means "use the Phone N default". The label is
-// only ever stored and broadcast; it is never read by a Pen or Game decision.
-function labelFor(nickname: Nickname | undefined, clientId: ClientId): Nickname {
+// An absent or blank Nickname is invalid; the label is required and only ever
+// stored and broadcast; it is never read by a Pen or Game decision.
+function labelFor(nickname: Nickname | undefined, _clientId: ClientId): Nickname {
   const trimmed = nickname?.trim();
-  return trimmed ? trimmed : defaultNickname(clientId);
+  if (!trimmed) {
+    throw new Error("Nickname is required");
+  }
+  return trimmed;
 }
 
 export interface RoomContext {
@@ -297,10 +290,18 @@ export async function handleRoomMessage(
         { target: client, message: { t: "error", code: "protocol-mismatch" } },
       ];
     }
-    // The Nickname rides in hello purely as a label. Nothing below decides
-    // Pen, Version or Game access from it; an absent/blank label keeps the
-    // device's "Phone N" default.
-    ctx.presence.members.set(client, labelFor(message.nickname, client));
+    // The Nickname is required and rides in hello purely as a label. Nothing
+    // below decides Pen, Version or Game access from it.
+    try {
+      ctx.presence.members.set(client, labelFor(message.nickname, client));
+    } catch {
+      return [
+        {
+          target: client,
+          message: { t: "error", code: "invalid-message" },
+        },
+      ];
+    }
     await touchRoom(ctx);
     const game = await currentGame(ctx);
     return game
@@ -598,11 +599,10 @@ export class RoomServer {
       this.deliver([roomExpiredError(client)]);
       return client;
     }
-    // The phone appears in presence immediately, under its default label;
-    // hello replaces that label with the device Nickname once it arrives.
-    this.presenceState.members.set(client, defaultNickname(client));
+    // The phone does not appear in presence until hello arrives with its
+    // required Nickname. sendWelcome only tells the Client its ID; presence
+    // updates come after hello is processed.
     socket.send(JSON.stringify({ t: "welcome", clientId: client }));
-    this.deliver(presenceDelivery(this.presenceState));
     return client;
   }
 

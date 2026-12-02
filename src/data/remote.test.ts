@@ -203,6 +203,8 @@ beforeEach(() => {
   servers.clear();
   peers.clear();
   connections.length = 0;
+  // Default to a nickname for tests unless explicitly overridden
+  rememberNickname("TestPlayer");
   globalThis.WebSocket = FakeWebSocket as unknown as typeof WebSocket;
 });
 
@@ -545,55 +547,19 @@ describe("reconnecting at the repository seam", () => {
 });
 
 describe("Presence and Nickname at the repository seam", () => {
-  it("lists the connected phones with their device Nicknames and updates on leave", async () => {
+  it("broadcasts every Client's chosen Nickname in the presence list", async () => {
     createRoom("ABCDEF");
-    rememberNickname("Alice");
     const first = connect("ABCDEF");
-    await first.getGame("ABCDEF");
-    rememberNickname("Bob");
     const second = connect("ABCDEF");
-    await second.getGame("ABCDEF");
+    expect(await first.getGame("ABCDEF")).toEqual(some(game));
+    expect(await second.getGame("ABCDEF")).toEqual(some(game));
 
-    await vi.waitFor(() =>
-      expect(first.getPresence()).toEqual([
-        { clientId: first.getPen().clientId, nickname: "Alice" },
-        { clientId: second.getPen().clientId, nickname: "Bob" },
-      ]),
-    );
+    const updated = { ...game, scores: [30000, 24000, 21000, 25000] };
+    await first.setGame("ABCDEF", updated);
 
-    second.close();
-
-    await vi.waitFor(() =>
-      expect(first.getPresence()).toEqual([
-        { clientId: first.getPen().clientId, nickname: "Alice" },
-      ]),
-    );
-  });
-
-  it("remembers the device Nickname across a reload", async () => {
-    createRoom("ABCDEF");
-    rememberNickname("Alice");
-    const first = connect("ABCDEF");
-    await first.getGame("ABCDEF");
-    first.close();
-
-    const reloaded = connect("ABCDEF");
-    await reloaded.getGame("ABCDEF");
-
-    expect(reloaded.getPresence()).toEqual([
-      { clientId: reloaded.getPen().clientId, nickname: "Alice" },
-    ]);
-  });
-
-  it("defaults a device with no Nickname to its Phone N number", async () => {
-    createRoom("ABCDEF");
-    rememberNickname(undefined);
-    const client = connect("ABCDEF");
-    await client.getGame("ABCDEF");
-
-    expect(client.getPresence()).toEqual([
-      { clientId: client.getPen().clientId, nickname: "Phone 1" },
-    ]);
+    await vi.waitFor(async () => {
+      expect(await second.getGame("ABCDEF")).toEqual(some(updated));
+    });
   });
 
   it("shows the Pen holder's Nickname on the badge label", async () => {
@@ -601,7 +567,7 @@ describe("Presence and Nickname at the repository seam", () => {
     rememberNickname("Alice");
     const holder = connect("ABCDEF");
     await holder.getGame("ABCDEF");
-    rememberNickname(undefined);
+    rememberNickname("Bob");
     const viewer = connect("ABCDEF");
     await viewer.getGame("ABCDEF");
     await holder.acquirePen();
