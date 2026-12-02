@@ -186,6 +186,8 @@
     "yourSeatWind": "Your Seat Wind",
     "newRoom": "New Room",
     "joinRoom": "Join Room",
+    "nickname": "Nickname (optional)",
+    "nicknamePlaceholder": "Phone N (default)",
     "enterRoomCode": "Enter the six-character Room Code.",
     "invalidRoomCode": "Enter a six-character Room Code.",
     "createRoomFailed": "Could not create the Room."
@@ -193,6 +195,9 @@
   "pen": {
     "heldBy": "Pen held by {{holder}}",
     "takeOver": "Take over"
+  },
+  "presence": {
+    "title": "{{count}} phone(s) connected"
   },
   "reference": {
     "bamboo": "Bamboo",

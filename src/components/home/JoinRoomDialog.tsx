@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
 import { isRoomCode, ROOM_CODE_LENGTH } from "../../../shared/room";
+import useLocalStorage from "../../hooks/useLocalStorage";
+import { NICKNAME_STORAGE_KEY } from "../../lib/nickname";
 import Button from "../Button";
 import CustomDialog from "../layout/CustomDialog";
 
@@ -11,6 +13,10 @@ export function JoinRoomDialog({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const [code, setCode] = useState("");
   const [invalid, setInvalid] = useState(false);
+  // Optional label for this device. Leaving it blank keeps the "Phone N"
+  // default the Room assigns; the value is saved before navigation so the
+  // repository sends it in hello. It grants nothing and selects no Seat.
+  const [nickname, setNickname] = useLocalStorage(NICKNAME_STORAGE_KEY);
 
   const submit = () => {
     const normalized = code.trim().toUpperCase();
@@ -18,6 +24,8 @@ export function JoinRoomDialog({ onClose }: { onClose: () => void }) {
       setInvalid(true);
       return;
     }
+    const label = nickname?.trim();
+    setNickname(label || null);
     void navigate(`/room/${normalized}`, { replace: true });
   };
 
@@ -35,6 +43,7 @@ export function JoinRoomDialog({ onClose }: { onClose: () => void }) {
             e.preventDefault();
             submit();
           }}
+          className="flex flex-col items-center justify-center gap-y-2"
         >
           <input
             autoFocus
@@ -46,6 +55,16 @@ export function JoinRoomDialog({ onClose }: { onClose: () => void }) {
               setInvalid(false);
             }}
           />
+          <label className="flex flex-col items-center justify-center gap-y-1">
+            <span className="text-lg">{t("home.nickname")}</span>
+            <input
+              value={nickname ?? ""}
+              maxLength={32}
+              placeholder={t("home.nicknamePlaceholder")}
+              className="h-10 w-64 rounded-xl bg-slate-300 p-2 text-center text-xl dark:bg-sky-900"
+              onChange={(e) => setNickname(e.target.value || null)}
+            />
+          </label>
         </form>
         {invalid && (
           <div className="text-red-500">{t("home.invalidRoomCode")}</div>

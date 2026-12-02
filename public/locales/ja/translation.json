@@ -160,6 +160,8 @@
     "initialScore": "",
     "keepTrackOfYourGames": "",
     "newGame": "",
+    "nickname": "",
+    "nicknamePlaceholder": "",
     "preferences": "",
     "preferHanAndFuInput": "",
     "reference": "",
@@ -170,6 +172,9 @@
   "pen": {
     "heldBy": "",
     "takeOver": ""
+  },
+  "presence": {
+    "title": ""
   },
   "reference": {
     "bamboo": "",

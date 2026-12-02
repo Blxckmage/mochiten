@@ -5,6 +5,7 @@ import { HiArrowLeft, HiArrowUp, HiCog } from "react-icons/hi";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { type Game } from "../../shared/game";
+import { nicknameOf } from "../../shared/room";
 import Button from "../components/Button";
 import TileButton from "../components/calculator/TileButton";
 import CircleButton from "../components/CircleButton";
@@ -169,16 +170,34 @@ function CompassWithGame({
   }, [roomCode, actionInProgress, db]);
 
   const pen = db.usePen();
+  const presence = db.usePresence();
   const blockingHolder = roomCode ? (pen.deniedBy ?? pen.holder) : null;
+  // The badge names the phone by its Nickname, never by a Seat or an account.
+  const holderLabel = nicknameOf(presence, blockingHolder) ?? "";
   const penBanner =
     blockingHolder != null && blockingHolder !== pen.clientId ? (
       <div className="fixed top-2 right-2 z-10 flex items-center gap-2 rounded-lg bg-slate-300 px-2 py-1 text-sm shadow dark:bg-sky-900">
-        <span>{t("pen.heldBy", { holder: blockingHolder })}</span>
+        <span>{t("pen.heldBy", { holder: holderLabel })}</span>
         <Button small onClick={() => void db.takeOverPen()}>
           {t("pen.takeOver")}
         </Button>
       </div>
     ) : null;
+  // Presence is keyed by ClientId: phones come and go without ever becoming a
+  // Seat. Only a Room shows it; the offline Compass shows no presence UI.
+  const presencePanel = roomCode ? (
+    <div className="fixed top-14 left-2 z-10 max-w-40 rounded-lg bg-slate-300 px-2 py-1 text-xs shadow dark:bg-sky-900">
+      <div>{t("presence.title", { count: presence.length })}</div>
+      <ul>
+        {presence.map((entry) => (
+          <li key={entry.clientId} className="truncate">
+            {entry.nickname}
+            {entry.clientId === pen.holder ? " ✎" : ""}
+          </li>
+        ))}
+      </ul>
+    </div>
+  ) : null;
 
   const toggleRiichiStick = async (ix: number) => {
     if (riichi[ix]) {
@@ -209,6 +228,7 @@ function CompassWithGame({
   return useFourWayCompass !== "false" ? (
     <div className="relative h-screen w-screen">
       {shareBadge}
+      {presencePanel}
       {penBanner}
       <div className="absolute bottom-0 left-1/2 -translate-x-1/2">
         <div className="h-fit w-[min(70vh,70vw)]">
@@ -401,6 +421,7 @@ function CompassWithGame({
   ) : (
     <div className="flex flex-row justify-center">
       {shareBadge}
+      {presencePanel}
       {penBanner}
       <div className="h-screen w-full overflow-y-auto">
         <div className="flex min-h-screen w-full flex-col items-center justify-center gap-y-2 p-2">

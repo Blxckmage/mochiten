@@ -12,6 +12,7 @@ import {
 } from "../../../shared/game";
 import { createRoom } from "../../data/remote";
 import useLocalStorage from "../../hooks/useLocalStorage";
+import { NICKNAME_STORAGE_KEY } from "../../lib/nickname";
 import { type CompassState } from "../../lib/states";
 import { useDb } from "../../providers/DbProvider";
 import Button from "../Button";
@@ -45,6 +46,9 @@ export function NewCompassDialog({
   const [useFourWayCompass, setUseFourWayCompass] =
     useLocalStorage("useFourWayCompass");
   const [prefersQuick, setPrefersQuick] = useLocalStorage("prefersQuick");
+  // Creating a Room joins it too, so this device can set the same optional
+  // label here as in the Join Room dialog. Blank keeps "Phone N".
+  const [nickname, setNickname] = useLocalStorage(NICKNAME_STORAGE_KEY);
 
   const submitNewCompass = async () => {
     const game = newGame(newCompassSettings, {
@@ -52,6 +56,7 @@ export function NewCompassDialog({
       bottomWind: newCompassBottomWind,
     });
     if (room) {
+      setNickname(nickname?.trim() || null);
       try {
         const code = await createRoom(game);
         void navigate(`/room/${code}`, {
@@ -97,6 +102,18 @@ export function NewCompassDialog({
               }
             }}
           />
+          {room && (
+            <label className="flex flex-col items-center justify-center gap-y-1">
+              <span className="text-lg">{t("home.nickname")}</span>
+              <input
+                value={nickname ?? ""}
+                maxLength={32}
+                placeholder={t("home.nicknamePlaceholder")}
+                className="h-10 w-52 rounded-xl bg-slate-300 p-1 text-center text-xl lg:h-14 lg:w-80 dark:bg-sky-900"
+                onChange={(e) => setNickname(e.target.value || null)}
+              />
+            </label>
+          )}
           <p className="text-xl lg:text-2xl">{t("home.yourSeatWind")}</p>
           <div>
             <WindSelect

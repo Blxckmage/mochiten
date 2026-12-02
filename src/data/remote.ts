@@ -7,10 +7,12 @@ import {
   PEN_HEARTBEAT_MS,
   type PenResult,
   type PenView,
+  type PresenceEntry,
   ROOM_INITIAL_VERSION,
   ROOM_PROTOCOL_VERSION,
   type ServerRoomMessage,
 } from "../../shared/room";
+import { readDeviceNickname } from "../lib/nickname";
 import { none, type Option, some } from "../lib/option";
 import { type IRepository } from "./interfaces";
 
@@ -64,6 +66,9 @@ export function remoteRepository(code: string): RoomRepository {
   // The Version the current snapshot was sent at; every write is based on it.
   let version: number = ROOM_INITIAL_VERSION;
   let pen: PenView = { holder: null, clientId: null, deniedBy: null };
+  // Connected phones and their labels, replaced only by a presence message so
+  // the snapshot stays stable for useSyncExternalStore.
+  let presence: PresenceEntry[] = [];
   let socket: WebSocket | null = null;
   let active = false;
   let failed = false;
@@ -120,6 +125,11 @@ export function remoteRepository(code: string): RoomRepository {
       setPen({ ...pen, clientId: message.clientId });
       return;
     }
+    if (message.t === "presence") {
+      presence = message.clients;
+      notify();
+      return;
+    }
     if (message.t === "version") {
       version = message.version;
       return;
@@ -171,7 +181,15 @@ export function remoteRepository(code: string): RoomRepository {
     socket = next;
     next.onopen = () => {
       if (socket === next) {
-        send({ t: "hello", protocol: ROOM_PROTOCOL_VERSION });
+        // The device Nickname is read at connect time, so a reload or a new
+        // join reuses the label saved on this device. It is a label only: the
+        // server does not use it to decide anything.
+        const nickname = readDeviceNickname();
+        send({
+          t: "hello",
+          protocol: ROOM_PROTOCOL_VERSION,
+          ...(nickname ? { nickname } : {}),
+        });
         for (const message of queued.splice(0)) {
           send(message);
         }
@@ -328,6 +346,11 @@ export function remoteRepository(code: string): RoomRepository {
     },
     getPen: () => pen,
     usePen: () => useSyncExternalStore(subscribe, () => pen),
+    getPresence: () => {
+      ensureConnected();
+      return presence;
+    },
+    usePresence: () => useSyncExternalStore(subscribe, () => presence),
     async acquirePen(): Promise<PenResult> {
       releaseOnGrant = false;
       const result = penReply(

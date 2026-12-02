@@ -5,6 +5,7 @@ import {
   generateRoomCode,
   isClientRoomMessage,
   isRoomCode,
+  nicknameOf,
   ROOM_CODE_ALPHABET,
   ROOM_PROTOCOL_VERSION,
   ROOM_TTL_MS,
@@ -83,13 +84,17 @@ function harness(
     now,
     expiry,
   });
-  const join = async () => {
+  const join = async (nickname?: string) => {
     const next = socket();
     sockets.push(next);
     const clientId = server.connect(next);
     await server.receive(
       next,
-      JSON.stringify({ t: "hello", protocol: ROOM_PROTOCOL_VERSION }),
+      JSON.stringify(
+        nickname === undefined
+          ? { t: "hello", protocol: ROOM_PROTOCOL_VERSION }
+          : { t: "hello", protocol: ROOM_PROTOCOL_VERSION, nickname },
+      ),
     );
     return { socket: next, clientId };
   };
@@ -246,6 +251,96 @@ describe("room protocol", () => {
     expect(code).toHaveLength(6);
     expect(isRoomCode(code)).toBe(true);
     expect([...code].every((c) => ROOM_CODE_ALPHABET.includes(c))).toBe(true);
+  });
+});
+
+describe("Presence and Nickname", () => {
+  it("gives a Client that joins without a Nickname the default Phone N label", async () => {
+    const { join } = harness();
+    const client = await join();
+
+    expect(client.socket.received).toContainEqual({
+      t: "presence",
+      clients: [{ clientId: client.clientId, nickname: "Phone 1" }],
+    });
+  });
+
+  it("keeps the default when a joining Client offers a blank Nickname", async () => {
+    const { join } = harness();
+    const client = await join("   ");
+
+    expect(client.socket.received).toContainEqual({
+      t: "presence",
+      clients: [{ clientId: client.clientId, nickname: "Phone 1" }],
+    });
+  });
+
+  it("broadcasts every Client's chosen Nickname in the presence list", async () => {
+    const { join } = harness();
+    const first = await join("Alice");
+    const second = await join("Bob");
+
+    for (const client of [first, second]) {
+      expect(client.socket.received).toContainEqual({
+        t: "presence",
+        clients: [
+          { clientId: first.clientId, nickname: "Alice" },
+          { clientId: second.clientId, nickname: "Bob" },
+        ],
+      });
+    }
+  });
+
+  it("updates the presence list for everyone when a phone leaves", async () => {
+    const { server, join } = harness();
+    const first = await join("Alice");
+    const second = await join("Bob");
+
+    server.disconnect(second.socket);
+
+    expect(first.socket.received).toContainEqual({
+      t: "presence",
+      clients: [{ clientId: first.clientId, nickname: "Alice" }],
+    });
+  });
+
+  it("resolves the Pen badge label by ClientId, falling back to Phone N", () => {
+    expect(
+      nicknameOf([{ clientId: "phone-2", nickname: "Bob" }], "phone-2"),
+    ).toBe("Bob");
+    expect(nicknameOf([], "phone-3")).toBe("Phone 3");
+    expect(nicknameOf([{ clientId: "phone-1", nickname: "Alice" }], null)).toBe(
+      null,
+    );
+  });
+
+  it("never reads a Nickname for Pen decisions or ties it to a Seat", async () => {
+    const { server, join } = harness();
+    const first = await join("Same Name");
+    const second = await join("Same Name");
+    await server.receive(first.socket, JSON.stringify({ t: "acquire" }));
+    await server.receive(second.socket, JSON.stringify({ t: "acquire" }));
+
+    // The Pen is named by ClientId, not by the shared label, and the Game is
+    // untouched: presence entries carry no Seat.
+    expect(second.socket.received).toContainEqual({
+      t: "blocked",
+      holder: first.clientId,
+    });
+    const late = await join("Same Name");
+    expect(late.socket.received).toContainEqual({
+      t: "state",
+      game,
+      pen: first.clientId,
+    });
+    expect(second.socket.received).toContainEqual({
+      t: "presence",
+      clients: [
+        { clientId: first.clientId, nickname: "Same Name" },
+        { clientId: second.clientId, nickname: "Same Name" },
+        { clientId: late.clientId, nickname: "Same Name" },
+      ],
+    });
   });
 });
 

@@ -4,12 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DefaultSettings, type Game, newGame } from "../../shared/game";
 import {
+  nicknameOf,
   ROOM_TTL_MS,
   type RoomExpiryStore,
   RoomServer,
   type RoomSocket,
   type RoomStore,
 } from "../../shared/room";
+import { NICKNAME_STORAGE_KEY } from "../lib/nickname";
 import { none, some } from "../lib/option";
 import { repository as localRepository } from "./dexie/db";
 import {
@@ -168,6 +170,22 @@ async function advanceRoomSilently(code: string, game: Game): Promise<void> {
 
 const originalWebSocket = globalThis.WebSocket;
 const opened: RoomRepository[] = [];
+
+// A Nickname belongs to a device, so each Client in a test needs its own
+// localStorage value before its socket opens and sends hello.
+function rememberNickname(nickname: string | undefined): void {
+  vi.stubGlobal(
+    "localStorage",
+    nickname === undefined
+      ? undefined
+      : {
+          getItem: (key: string) =>
+            key === NICKNAME_STORAGE_KEY ? nickname : null,
+          setItem: () => {},
+          removeItem: () => {},
+        },
+  );
+}
 
 function connect(code: string): RoomRepository {
   const repository = remoteRepository(code);
@@ -523,5 +541,93 @@ describe("reconnecting at the repository seam", () => {
       expect(await returning.getGame("ABCDEF")).toEqual(some(updated));
       expect(returning.getStatus()).toEqual({ t: "connected" });
     });
+  });
+});
+
+describe("Presence and Nickname at the repository seam", () => {
+  it("lists the connected phones with their device Nicknames and updates on leave", async () => {
+    createRoom("ABCDEF");
+    rememberNickname("Alice");
+    const first = connect("ABCDEF");
+    await first.getGame("ABCDEF");
+    rememberNickname("Bob");
+    const second = connect("ABCDEF");
+    await second.getGame("ABCDEF");
+
+    await vi.waitFor(() =>
+      expect(first.getPresence()).toEqual([
+        { clientId: first.getPen().clientId, nickname: "Alice" },
+        { clientId: second.getPen().clientId, nickname: "Bob" },
+      ]),
+    );
+
+    second.close();
+
+    await vi.waitFor(() =>
+      expect(first.getPresence()).toEqual([
+        { clientId: first.getPen().clientId, nickname: "Alice" },
+      ]),
+    );
+  });
+
+  it("remembers the device Nickname across a reload", async () => {
+    createRoom("ABCDEF");
+    rememberNickname("Alice");
+    const first = connect("ABCDEF");
+    await first.getGame("ABCDEF");
+    first.close();
+
+    const reloaded = connect("ABCDEF");
+    await reloaded.getGame("ABCDEF");
+
+    expect(reloaded.getPresence()).toEqual([
+      { clientId: reloaded.getPen().clientId, nickname: "Alice" },
+    ]);
+  });
+
+  it("defaults a device with no Nickname to its Phone N number", async () => {
+    createRoom("ABCDEF");
+    rememberNickname(undefined);
+    const client = connect("ABCDEF");
+    await client.getGame("ABCDEF");
+
+    expect(client.getPresence()).toEqual([
+      { clientId: client.getPen().clientId, nickname: "Phone 1" },
+    ]);
+  });
+
+  it("shows the Pen holder's Nickname on the badge label", async () => {
+    createRoom("ABCDEF");
+    rememberNickname("Alice");
+    const holder = connect("ABCDEF");
+    await holder.getGame("ABCDEF");
+    rememberNickname(undefined);
+    const viewer = connect("ABCDEF");
+    await viewer.getGame("ABCDEF");
+    await holder.acquirePen();
+
+    await vi.waitFor(() =>
+      expect(viewer.getPen().deniedBy).toBe(holder.getPen().clientId),
+    );
+    expect(nicknameOf(viewer.getPresence(), viewer.getPen().deniedBy)).toBe(
+      "Alice",
+    );
+  });
+
+  it("keeps a Nickname a label: it grants no Pen and selects no Seat", async () => {
+    createRoom("ABCDEF");
+    rememberNickname("Same Name");
+    const first = connect("ABCDEF");
+    await first.getGame("ABCDEF");
+    const second = connect("ABCDEF");
+    await second.getGame("ABCDEF");
+
+    expect(await first.acquirePen()).toEqual({ ok: true });
+    expect((await second.acquirePen()).ok).toBe(false);
+    expect(await first.getGame("ABCDEF")).toEqual(some(game));
+    expect(first.getPresence()).toEqual([
+      { clientId: first.getPen().clientId, nickname: "Same Name" },
+      { clientId: second.getPen().clientId, nickname: "Same Name" },
+    ]);
   });
 });

@@ -169,6 +169,8 @@
     "initialScore": "Initial Score",
     "keepTrackOfYourGames": "Keep track of your games!",
     "newGame": "New Game",
+    "nickname": "Nickname (optional)",
+    "nicknamePlaceholder": "Phone N (default)",
     "preferences": "Preferences",
     "preferHanAndFuInput": "Prefer Han & Fu Input",
     "reference": "Reference",
@@ -179,6 +181,9 @@
   "pen": {
     "heldBy": "Pen held by {{holder}}",
     "takeOver": "Take over"
+  },
+  "presence": {
+    "title": "{{count}} phone(s) connected"
   },
   "reference": {
     "bamboo": "Souzu",

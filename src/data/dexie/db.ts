@@ -7,12 +7,14 @@ import {
   type PartialGame,
   type ScoreSettings,
 } from "../../../shared/game";
-import { type PenView } from "../../../shared/room";
+import { type PenView, type PresenceEntry } from "../../../shared/room";
 import { none, type Option, some } from "../../lib/option";
 import { type IRepository } from "../interfaces";
 
 // Local mode owns the Game outright: no Pen UI, no blocking, no heartbeat.
 const heldPen: PenView = { holder: "local", clientId: "local", deniedBy: null };
+// No Room means no other phones: there is no presence list to show locally.
+const noPresence: PresenceEntry[] = [];
 
 type Game_ = Game & {
   id: string;
@@ -227,6 +229,8 @@ export const repository: IRepository = {
   },
   getPen: () => heldPen,
   usePen: () => heldPen,
+  getPresence: () => noPresence,
+  usePresence: () => noPresence,
   acquirePen: () => Promise.resolve({ ok: true }),
   releasePen: () => Promise.resolve(),
   takeOverPen: () => Promise.resolve({ ok: true }),

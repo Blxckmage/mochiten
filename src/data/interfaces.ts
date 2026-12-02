@@ -1,7 +1,11 @@
 import { type Game, type ScoreSettings } from "../../shared/game";
-import { type PenResult, type PenView } from "../../shared/room";
+import {
+  type PenResult,
+  type PenView,
+  type PresenceEntry,
+} from "../../shared/room";
 
-export type { PenResult, PenView } from "../../shared/room";
+export type { PenResult, PenView, PresenceEntry } from "../../shared/room";
 import { type Option } from "../lib/option";
 
 export type RepositoryProvider = () => IRepository;
@@ -20,6 +24,9 @@ export interface IRepository {
 
   getPen: () => PenView;
   usePen: () => PenView;
+  // The connected phones and their labels. Local mode has no presence list.
+  getPresence: () => PresenceEntry[];
+  usePresence: () => PresenceEntry[];
   acquirePen: () => Promise<PenResult>;
   releasePen: () => Promise<void>;
   takeOverPen: () => Promise<PenResult>;
