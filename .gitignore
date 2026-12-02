@@ -11,6 +11,8 @@ node_modules
 dist
 dist-ssr
 dev-dist
+.wrangler
+.devenv
 *.local
 
 # Editor directories and files

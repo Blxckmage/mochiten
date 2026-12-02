@@ -8,6 +8,10 @@ import { VitePWA } from "vite-plugin-pwa";
 export default ({ mode }: { mode: string }) =>
   defineConfig({
     server: {
+      // `wrangler dev` writes Durable Object state under .wrangler/ inside the
+      // project root. Vite watching it turns every Room message into a full
+      // reload, which reconnects the socket and writes again — a loop.
+      watch: { ignored: ["**/.wrangler/**"] },
       proxy: {
         "/rooms": { target: "http://localhost:8787", ws: true },
       },
