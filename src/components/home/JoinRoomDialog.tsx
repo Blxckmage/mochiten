@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
 import { isRoomCode, ROOM_CODE_LENGTH } from "../../../shared/room";
 import useLocalStorage from "../../hooks/useLocalStorage";
 import { NICKNAME_STORAGE_KEY } from "../../lib/nickname";
+import { readDeviceSeat, writeDeviceSeat } from "../../lib/seat";
 import Button from "../Button";
 import CustomDialog from "../layout/CustomDialog";
 
