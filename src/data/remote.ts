@@ -157,6 +157,8 @@ export function remoteRepository(code: string, proposedSeat?: Wind): RoomReposit
     }
     // Seat assignments arrive as { t: "seatAssignments", clientId, seat }.
     if (message.t === "seatAssignments") {
+      // Replace existing seat for this clientId, don't append
+      seatAssignments = seatAssignments.filter(s => s.clientId !== message.clientId);
       seatAssignments.push({
         clientId: message.clientId,
         seat: message.seat,

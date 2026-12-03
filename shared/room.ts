@@ -285,19 +285,18 @@ function seatDelivery(
   penHolder: ClientId | null,
 ): RoomDelivery[] {
   const deliveries: RoomDelivery[] = [];
-  // If pen holder exists: pen holder sees all, others see only their own
-  // If no pen holder: everyone sees all seats
+  // Pen holder sees all seats, non-holders see only their own
   let visibility: Array<[ClientId, Wind]>;
-  if (penHolder != null && penHolder !== target) {
-    // Not pen holder and pen exists - see only own seat
-    visibility = seats.get(target) ? [[target, seats.get(target)!]] : [];
-  } else {
-    // Either no pen holder, or is pen holder - see all seats
+  if (penHolder === target) {
+    // Pen holder sees all seats
     visibility = Array.from(seats.entries()).sort((a, b) => {
       const aNum = Number(a[0].replace(/^phone-/, ""));
       const bNum = Number(b[0].replace(/^phone-/, ""));
       return aNum - bNum;
     });
+  } else {
+    // Non-holder sees only their own seat
+    visibility = seats.get(target) ? [[target, seats.get(target)!]] : [];
   }
   for (const [clientId, seat] of visibility) {
     deliveries.push({
