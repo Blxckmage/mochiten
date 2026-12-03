@@ -20,18 +20,46 @@ export default function Room() {
 
 function RoomView({ code }: { code: string }) {
   const [proposedSeat, setProposedSeat] = useState<Wind | undefined>();
+  const [seatError, setSeatError] = useState<string | null>(null);
   const repository = useMemo(
     () => remoteRepository(code, proposedSeat),
     [code, proposedSeat],
   );
   useEffect(() => () => repository.close(), [repository]);
   const status = repository.useStatus();
+  const seatAssignments = repository.useSeats();
+  const presence = repository.usePresence();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const showSeatLobby = (location.state as { showSeatLobby?: boolean } | null)
     ?.showSeatLobby;
   const created = (location.state as { created?: boolean } | null)?.created;
+
+  // A rejected proposal keeps the Lobby on screen and reconnects without a
+  // Seat so the other Seats are fresh. The next pick clears the message.
+  useEffect(() => {
+    if (status.t !== "seat-taken") {
+      return;
+    }
+    setSeatError("home.seatTaken");
+    setProposedSeat(undefined);
+  }, [status.t]);
+
+  // Once the chosen Seat is live, drop the Lobby flag so a reload opens the
+  // Compass instead of asking for a Seat again.
+  useEffect(() => {
+    if (
+      showSeatLobby &&
+      proposedSeat !== undefined &&
+      status.t === "connected"
+    ) {
+      void navigate(`/room/${code}`, {
+        replace: true,
+        state: { created },
+      });
+    }
+  }, [code, created, navigate, proposedSeat, showSeatLobby, status.t]);
 
   if (
     status.t === "not-found" ||
@@ -52,20 +80,28 @@ function RoomView({ code }: { code: string }) {
     );
   }
 
-  // Show seat lobby if requested and not yet connected
-  if (showSeatLobby && status.t === "connecting") {
-    const seatAssignments = repository.getSeats();
-    const occupiedSeats: Wind[] = seatAssignments.map((s) => s.seat);
+  // Keep the Lobby up while the Seat proposal connects, and if the server
+  // rejects it. It closes only once a chosen Seat is connected.
+  if (
+    showSeatLobby &&
+    (proposedSeat === undefined ||
+      status.t === "connecting" ||
+      status.t === "seat-taken")
+  ) {
+    const occupiedSeats = seatAssignments.map((assignment) => ({
+      seat: assignment.seat,
+      nickname:
+        presence.find((entry) => entry.clientId === assignment.clientId)
+          ?.nickname ?? null,
+    }));
 
     return (
       <SeatLobby
-        code={code}
         occupiedSeats={occupiedSeats}
-        onSeatSelected={async (seat: Wind) => {
-          // Once seat is selected, reconnect with the seat proposal
+        error={seatError}
+        onSeatSelected={(seat: Wind) => {
+          setSeatError(null);
           setProposedSeat(seat);
-          // Wait a bit for the connection to establish with the seat
-          await new Promise((resolve) => setTimeout(resolve, 100));
         }}
       />
     );

@@ -176,7 +176,19 @@
     "reference": "Reference",
     "riichiTracker": "Riichi Tracker",
     "settings": "Settings",
-    "yourSeatWind": "Your Seat Wind"
+    "yourSeatWind": "Your Seat Wind",
+    "newRoom": "New Room",
+    "joinRoom": "Join Room",
+    "enterRoomCode": "Enter the six-character Room Code.",
+    "invalidRoomCode": "Enter a six-character Room Code.",
+    "createRoomFailed": "Could not create the Room.",
+    "selectSeat": "Select your seat",
+    "selectYourSeat": "Select your seat",
+    "occupied": "Occupied",
+    "occupiedBy": "Occupied by {{nickname}}",
+    "free": "Free",
+    "seatSelectionFailed": "Seat selection failed",
+    "seatTaken": "That seat was just taken. Pick another."
   },
   "pen": {
     "heldBy": "Pen held by {{holder}}",

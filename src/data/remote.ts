@@ -21,6 +21,7 @@ export type RoomStatus =
   | { t: "connecting" }
   | { t: "connected" }
   | { t: "reconnecting" }
+  | { t: "seat-taken" }
   | { t: "not-found" }
   | { t: "expired" }
   | { t: "error" };
@@ -155,14 +156,10 @@ export function remoteRepository(code: string, proposedSeat?: Wind): RoomReposit
       setPen({ ...pen, holder: message.winner, deniedBy: message.winner });
       return;
     }
-    // Seat assignments arrive as { t: "seatAssignments", clientId, seat }.
-    if (message.t === "seatAssignments") {
-      // Replace existing seat for this clientId, don't append
-      seatAssignments = seatAssignments.filter(s => s.clientId !== message.clientId);
-      seatAssignments.push({
-        clientId: message.clientId,
-        seat: message.seat,
-      });
+    // A Seat snapshot replaces the previous list, so a Client that left frees
+    // its Seat everywhere.
+    if (message.t === "seats") {
+      seatAssignments = message.seats;
       notify();
       return;
     }
@@ -174,6 +171,10 @@ export function remoteRepository(code: string, proposedSeat?: Wind): RoomReposit
       failed = true;
       update(none(), { t: "expired" });
       socket?.close();
+    } else if (message.code === "seat-taken") {
+      // Keep the repository alive and let the Lobby ask for another Seat; the
+      // next proposal creates a fresh repository anyway.
+      update(snapshot ?? none(), { t: "seat-taken" });
     } else {
       update(snapshot ?? none(), { t: "error" });
     }

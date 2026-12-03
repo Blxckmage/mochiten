@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
@@ -7,20 +7,28 @@ import Button from "../Button";
 import CustomDialog from "../layout/CustomDialog";
 
 export interface SeatLobbyProps {
-  code: string;
-  onSeatSelected: (seat: Wind) => Promise<void>;
-  occupiedSeats: Wind[];
+  onSeatSelected: (seat: Wind) => void | Promise<void>;
+  occupiedSeats: Array<{ seat: Wind; nickname: string | null }>;
+  error?: string | null;
 }
 
 export function SeatLobby({
-  code,
   onSeatSelected,
   occupiedSeats,
+  error: externalError,
 }: SeatLobbyProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // A rejection arrives as a status change from the Room, not from a thrown
+  // call, so clear the busy state when it lands.
+  useEffect(() => {
+    if (externalError) {
+      setLoading(false);
+    }
+  }, [externalError]);
 
   const seats: Wind[] = ["1", "2", "3", "4"];
 
@@ -29,11 +37,6 @@ export function SeatLobby({
     setError(null);
     try {
       await onSeatSelected(seat);
-      // Navigate to room with created state
-      void navigate(`/room/${code}`, {
-        replace: true,
-        state: { created: true },
-      });
     } catch (err) {
       setLoading(false);
       setError(
@@ -46,6 +49,8 @@ export function SeatLobby({
     navigate(-1);
   };
 
+  const shownError = externalError ?? error;
+
   return (
     <CustomDialog title={t("home.selectSeat")} onClose={handleBack}>
       <div className="flex flex-col items-center justify-center gap-y-6">
@@ -54,7 +59,10 @@ export function SeatLobby({
         {/* Seat grid: 2x2 */}
         <div className="grid grid-cols-2 gap-6">
           {seats.map((seat) => {
-            const isOccupied = occupiedSeats.includes(seat);
+            const occupant = occupiedSeats.find(
+              (assignment) => assignment.seat === seat
+            );
+            const isOccupied = occupant !== undefined;
             return (
               <button
                 key={seat}
@@ -70,14 +78,18 @@ export function SeatLobby({
               >
                 <div className="font-mono text-2xl font-bold">S{seat}</div>
                 <div className="text-xs">
-                  {isOccupied ? t("home.occupied") : t("home.free")}
+                  {isOccupied
+                    ? occupant.nickname
+                      ? t("home.occupiedBy", { nickname: occupant.nickname })
+                      : t("home.occupied")
+                    : t("home.free")}
                 </div>
               </button>
             );
           })}
         </div>
 
-        {error && <div className="text-sm text-red-500">{error}</div>}
+        {shownError && <div className="text-sm text-red-500">{shownError}</div>}
 
         <Button onClick={handleBack}>{t("common.back")}</Button>
       </div>

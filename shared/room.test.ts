@@ -14,6 +14,7 @@ import {
   type RoomSocket,
   type RoomStore,
   type ServerRoomMessage,
+  type Wind,
 } from "./room";
 
 const game: Game = {
@@ -84,7 +85,7 @@ function harness(
     now,
     expiry,
   });
-  const join = async (nickname?: string) => {
+  const join = async (nickname?: string, seat?: Wind) => {
     const next = socket();
     sockets.push(next);
     const clientId = server.connect(next);
@@ -96,6 +97,7 @@ function harness(
         t: "hello",
         protocol: ROOM_PROTOCOL_VERSION,
         nickname: label,
+        ...(seat ? { seat } : {}),
       }),
     );
     return { socket: next, clientId };
@@ -837,69 +839,66 @@ describe("Room expiry", () => {
 });
 
 describe("Seat selection (#21)", () => {
-  it("accepts a seat proposal in hello and assigns it", async () => {
-    const sockets: FakeSocket[] = [];
-    const mockServer = new RoomServer(memoryStore(game), () => sockets);
-    const client = socket();
-    sockets.push(client);
-    mockServer.connect(client);
+  it("accepts a seat proposal in hello and broadcasts the Seat list", async () => {
+    const { join } = harness();
+    const first = await join("Alice", "1");
 
-    await mockServer.receive(
-      client,
-      JSON.stringify({
-        t: "hello",
-        protocol: ROOM_PROTOCOL_VERSION,
-        nickname: "Alice",
-        seat: "1",
-      }),
-    );
+    expect(first.socket.received).toContainEqual({
+      t: "seats",
+      seats: [{ clientId: first.clientId, seat: "1" }],
+    });
 
-    expect(client.received).toContainEqual({
-      t: "seatAssignments",
-      clientId: "phone-1",
-      seat: "1",
+    const second = await join("Bob");
+    expect(second.socket.received).toContainEqual({
+      t: "seats",
+      seats: [{ clientId: first.clientId, seat: "1" }],
+    });
+    // The first Client also learns that Bob joined, and still sees Alice's Seat.
+    expect(first.socket.received).toContainEqual({
+      t: "seats",
+      seats: [{ clientId: first.clientId, seat: "1" }],
     });
   });
 
   it("rejects a second client's seat proposal if the seat is taken", async () => {
     const { join } = harness();
-    const first = await join("Alice");
-    const sockets = [first.socket];
-    // Manually assign seat to first client
-    const _server = new RoomServer(memoryStore(game), () => sockets);
-    _server.connect(first.socket);
+    const first = await join("Alice", "1");
+    const second = await join("Bob", "1");
 
-    const second = socket();
-    sockets.push(second);
-    const mockServer = new RoomServer(memoryStore(game), () => sockets);
-    mockServer.connect(second);
-
-    // First client proposes seat 1
-    await mockServer.receive(
-      first.socket,
-      JSON.stringify({
-        t: "hello",
-        protocol: ROOM_PROTOCOL_VERSION,
-        nickname: "Alice",
-        seat: "1",
-      }),
-    );
-
-    // Second client tries to claim same seat
-    await mockServer.receive(
-      second,
-      JSON.stringify({
-        t: "hello",
-        protocol: ROOM_PROTOCOL_VERSION,
-        nickname: "Bob",
-        seat: "1",
-      }),
-    );
-
-    expect(second.received).toContainEqual({
+    expect(second.socket.received).toContainEqual({
       t: "error",
       code: "seat-taken",
     });
+    // The rejection carries the current Seat list so the Lobby can refresh.
+    expect(second.socket.received).toContainEqual({
+      t: "seats",
+      seats: [{ clientId: first.clientId, seat: "1" }],
+    });
+  });
+
+  it("does not assign Seats without an explicit proposal", async () => {
+    const { join, server } = harness();
+    const first = await join("Alice");
+    const second = await join("Bob");
+
+    expect(second.socket.received).toContainEqual({ t: "seats", seats: [] });
+    // Acquiring the Pen must not silently seat anyone either.
+    first.socket.received.length = 0;
+    await server.receive(first.socket, JSON.stringify({ t: "acquire" }));
+    expect(first.socket.received).not.toContainEqual({ t: "seats", seats: [] });
+    expect(first.socket.received.some((message) => message.t === "seats")).toBe(
+      false,
+    );
+  });
+
+  it("frees a Seat when its Client disconnects", async () => {
+    const { join, server } = harness();
+    const first = await join("Alice", "1");
+    const second = await join("Bob", "2");
+
+    server.disconnect(first.socket);
+
+    expect(second.socket.received).toContainEqual({ t: "seats", seats: [{ clientId: second.clientId, seat: "2" }] });
   });
 
   it("validates seat proposal matches Wind type", () => {

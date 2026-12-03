@@ -65,7 +65,7 @@ export function NewCompassDialog({
       try {
         const code = await createRoom(game);
         void navigate(`/room/${code}`, {
-          state: { created: true },
+          state: { created: true, showSeatLobby: true },
           replace: true,
         });
       } catch {

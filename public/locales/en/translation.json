@@ -190,7 +190,14 @@
     "nicknamePlaceholder": "e.g. Alice",
     "enterRoomCode": "Enter the six-character Room Code.",
     "invalidRoomCode": "Enter a six-character Room Code.",
-    "createRoomFailed": "Could not create the Room."
+    "createRoomFailed": "Could not create the Room.",
+    "selectSeat": "Select your seat",
+    "selectYourSeat": "Select your seat",
+    "occupied": "Occupied",
+    "occupiedBy": "Occupied by {{nickname}}",
+    "free": "Free",
+    "seatSelectionFailed": "Seat selection failed",
+    "seatTaken": "That seat was just taken. Pick another."
   },
   "pen": {
     "heldBy": "Pen held by {{holder}}",

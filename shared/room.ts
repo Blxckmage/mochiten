@@ -1,8 +1,8 @@
 import { type Game, isGame, type Wind } from "./game";
 
-// A presence message is now part of the protocol; old Clients would treat it
-// as an error instead of ignoring it, so they must be told to reload.
-export const ROOM_PROTOCOL_VERSION = 2;
+// Seats are now delivered as a full snapshot and every Client may see every
+// Seat, so older Clients would reject the new message. They must reload.
+export const ROOM_PROTOCOL_VERSION = 3;
 export const ROOM_CODE_LENGTH = 6;
 // Omits look-alikes: 0/O and 1/I.
 export const ROOM_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -90,7 +90,7 @@ export type ServerRoomMessage =
   | { t: "pen"; holder: ClientId | null }
   | { t: "blocked"; holder: ClientId | null }
   | { t: "pen-lost"; winner: ClientId }
-  | { t: "seatAssignments"; clientId: ClientId; seat: Wind }
+  | { t: "seats"; seats: SeatAssignment[] }
   | { t: "error"; code: RoomErrorCode };
 
 export function isClientRoomMessage(
@@ -232,7 +232,6 @@ export interface RoomContext {
   writeBarrier: WriteBarrier;
   presence: PresenceState;
   seats: Map<ClientId, Wind>;
-  firstClient: ClientId | null;
   now: () => number;
   // Absent when the caller does not own a Room lifetime, such as a protocol
   // test that only exercises the Pen and Version.
@@ -279,32 +278,17 @@ function blocked(client: ClientId, holder: ClientId | null): RoomDelivery[] {
   return [{ target: client, message: { t: "blocked", holder } }];
 }
 
-function seatDelivery(
-  seats: Map<ClientId, Wind>,
-  target: ClientId,
-  penHolder: ClientId | null,
-): RoomDelivery[] {
-  const deliveries: RoomDelivery[] = [];
-  // Pen holder sees all seats, non-holders see only their own
-  let visibility: Array<[ClientId, Wind]>;
-  if (penHolder === target) {
-    // Pen holder sees all seats
-    visibility = Array.from(seats.entries()).sort((a, b) => {
-      const aNum = Number(a[0].replace(/^phone-/, ""));
-      const bNum = Number(b[0].replace(/^phone-/, ""));
-      return aNum - bNum;
-    });
-  } else {
-    // Non-holder sees only their own seat
-    visibility = seats.get(target) ? [[target, seats.get(target)!]] : [];
-  }
-  for (const [clientId, seat] of visibility) {
-    deliveries.push({
-      target,
-      message: { t: "seatAssignments", clientId, seat },
-    });
-  }
-  return deliveries;
+function seatList(seats: Map<ClientId, Wind>): SeatAssignment[] {
+  return [...seats.entries()]
+    .sort(([a], [b]) => clientNumber(a) - clientNumber(b))
+    .map(([clientId, seat]) => ({ clientId, seat }));
+}
+
+// Seats are public: every Client needs the same picture to render the Seat
+// Lobby, and a Seat is a position in the Game, not a secret. The snapshot
+// replaces the previous list so a Client that left also frees its Seat.
+function seatsDelivery(seats: Map<ClientId, Wind>): RoomDelivery[] {
+  return [{ target: null, message: { t: "seats", seats: seatList(seats) } }];
 }
 
 // A read must not observe a Game from before a write that has already
@@ -365,35 +349,19 @@ export async function handleRoomMessage(
       ];
     }
 
-    // Validate and assign seat if proposed
+    // Validate and assign seat if proposed. A Client without a Seat is a
+    // Viewer; nothing is auto-assigned, so every Seat is an explicit choice.
     if (message.seat !== undefined) {
       const isOccupied = Array.from(ctx.seats.values()).includes(message.seat);
       if (isOccupied) {
         return [
+          ...seatsDelivery(ctx.seats),
           { target: client, message: { t: "error", code: "seat-taken" } },
         ];
       }
       ctx.seats.set(client, message.seat);
     }
 
-    // Set first client for seat visibility if not already set
-    if (ctx.firstClient == null) {
-      ctx.firstClient = client;
-    }
-    let seatsJustAssigned = false;
-    if (ctx.firstClient !== client && ctx.seats.size === 0) {
-      // Auto-assign seats when second client joins
-      const winds: Wind[] = ["1", "2", "3", "4"];
-      const clients = Array.from(ctx.presence.members.keys());
-      for (let i = 0; i < clients.length; i++) {
-        const clientId = clients[i];
-        const seat = winds[i];
-        if (seat != null) {
-          ctx.seats.set(clientId, seat);
-        }
-      }
-      seatsJustAssigned = true;
-    }
     await touchRoom(ctx);
     const game = await currentGame(ctx);
     if (!game) {
@@ -405,43 +373,17 @@ export async function handleRoomMessage(
       ];
     }
 
-    // Build delivery array
-    const deliveries: RoomDelivery[] = [...expired, ...presenceDelivery(ctx.presence)];
-
-    // Send seat assignments to all connected clients
-    if (seatsJustAssigned) {
-      for (const clientId of ctx.presence.members.keys()) {
-        deliveries.push(...seatDelivery(ctx.seats, clientId, ctx.penState.holder));
-      }
-    } else {
-      deliveries.push(...seatDelivery(ctx.seats, client, ctx.penState.holder));
-    }
-
-    deliveries.push(...stateWithVersion(
-      client,
-      game,
-      ctx.penState.holder,
-      ctx.version.value,
-    ));
-
-    return deliveries;
+    return [
+      ...expired,
+      ...presenceDelivery(ctx.presence),
+      ...seatsDelivery(ctx.seats),
+      ...stateWithVersion(client, game, ctx.penState.holder, ctx.version.value),
+    ];
   }
   await touchRoom(ctx);
   if (message.t === "acquire") {
     if (ctx.penState.holder != null && ctx.penState.holder !== client) {
       return [...expired, ...blocked(client, ctx.penState.holder)];
-    }
-    // Auto-assign seats when first client acquires pen
-    if (ctx.seats.size === 0) {
-      const winds: Wind[] = ["1", "2", "3", "4"];
-      const clients = Array.from(ctx.presence.members.keys());
-      for (let i = 0; i < clients.length; i++) {
-        const clientId = clients[i];
-        const seat = winds[i];
-        if (seat != null) {
-          ctx.seats.set(clientId, seat);
-        }
-      }
     }
     ctx.penState.holder = client;
     ctx.penState.expiresAt = ctx.now() + PEN_TTL_MS;
@@ -452,17 +394,8 @@ export async function handleRoomMessage(
       ];
     }
 
-    // Broadcast seat assignments to all clients with updated pen holder visibility
-    const seatResponses: RoomDelivery[] = [];
-    if (ctx.seats.size > 0) {
-      for (const clientId of ctx.presence.members.keys()) {
-        seatResponses.push(...seatDelivery(ctx.seats, clientId, ctx.penState.holder));
-      }
-    }
-
     return [
       ...expired,
-      ...seatResponses,
       ...stateWithVersion(client, game, client, ctx.version.value),
       { target: null, message: { t: "pen", holder: client } },
     ];
@@ -569,7 +502,6 @@ export class RoomServer {
   private versionState = createVersionState();
   private presenceState = createPresenceState();
   private seats = new Map<ClientId, Wind>();
-  private firstClient: ClientId | null = null;
   private now: () => number;
   private nextClient = 1;
   private writeBarrier = createWriteBarrier();
@@ -596,7 +528,6 @@ export class RoomServer {
       writeBarrier: this.writeBarrier,
       presence: this.presenceState,
       seats: this.seats,
-      firstClient: this.firstClient,
       now: this.now,
       expiry: this.expiryStore
         ? {
@@ -720,7 +651,10 @@ export class RoomServer {
     // it drops its Pen too. Neither depends on the phone's Nickname.
     this.presenceState.members.delete(client);
     this.seats.delete(client);
-    const deliveries: RoomDelivery[] = presenceDelivery(this.presenceState);
+    const deliveries: RoomDelivery[] = [
+      ...presenceDelivery(this.presenceState),
+      ...seatsDelivery(this.seats),
+    ];
     if (this.penState.holder === client) {
       this.penState.holder = null;
       this.penState.expiresAt = 0;
@@ -755,10 +689,6 @@ export class RoomServer {
     }
     await this.ensureExpiry();
     const client = this.register(socket);
-    // Set first client for seat visibility if not already set
-    if (this.firstClient == null && parsed.t === "hello") {
-      this.firstClient = client;
-    }
     this.deliver(await handleRoomMessage(this.context(), parsed, client));
   }
 }

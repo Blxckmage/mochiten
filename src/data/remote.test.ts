@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DefaultSettings, type Game, newGame } from "../../shared/game";
+import { DefaultSettings, type Game, newGame, type Wind } from "../../shared/game";
 import {
   nicknameOf,
   ROOM_TTL_MS,
@@ -187,8 +187,8 @@ function rememberNickname(nickname: string | undefined): void {
   );
 }
 
-function connect(code: string): RoomRepository {
-  const repository = remoteRepository(code);
+function connect(code: string, seat?: Wind): RoomRepository {
+  const repository = remoteRepository(code, seat);
   opened.push(repository);
   return repository;
 }
@@ -601,30 +601,55 @@ describe("Presence and Nickname at the repository seam", () => {
 describe("Seats at the repository seam", () => {
   it("returns the seat each Client owns, keyed by ClientId", async () => {
     createRoom("ABCDEF");
-    const first = connect("ABCDEF");
-    const second = connect("ABCDEF");
+    const first = connect("ABCDEF", "1");
+    await first.getGame("ABCDEF");
+    expect(first.getSeats()).toEqual([{ clientId: "phone-1", seat: "1" }]);
+
+    const second = connect("ABCDEF", "2");
+    await second.getGame("ABCDEF");
+
+    expect(second.getSeats()).toEqual([
+      { clientId: "phone-1", seat: "1" },
+      { clientId: "phone-2", seat: "2" },
+    ]);
+  });
+
+  it("shows every Seat to every Client, not only the Pen holder", async () => {
+    createRoom("ABCDEF");
+    const first = connect("ABCDEF", "1");
+    const second = connect("ABCDEF", "2");
     await first.getGame("ABCDEF");
     await second.getGame("ABCDEF");
 
-    expect(await first.getSeats()).toEqual([{ clientId: "phone-1", seat: "1" }]);
-    expect(await second.getSeats()).toEqual([{ clientId: "phone-2", seat: "2" }]);
+    const all = [
+      { clientId: "phone-1", seat: "1" },
+      { clientId: "phone-2", seat: "2" },
+    ];
+    expect(first.getSeats()).toEqual(all);
+    expect(second.getSeats()).toEqual(all);
   });
 
-  it("returns the seat list with the pen holder included", async () => {
+  it("reports a rejected Seat proposal without failing the Room", async () => {
+    createRoom("ABCDEF");
+    const first = connect("ABCDEF", "1");
+    await first.getGame("ABCDEF");
+
+    const second = connect("ABCDEF", "1");
+    await second.getGame("ABCDEF");
+
+    await vi.waitFor(() =>
+      expect(second.getStatus()).toEqual({ t: "seat-taken" }),
+    );
+  });
+
+  it("does not seat a Client that proposes no Seat", async () => {
     createRoom("ABCDEF");
     const first = connect("ABCDEF");
     const second = connect("ABCDEF");
     await first.getGame("ABCDEF");
     await second.getGame("ABCDEF");
-    // Acquire pen so the holder sees all seats
-    await first.acquirePen();
 
-    expect(await first.getSeats()).toEqual([
-      { clientId: "phone-1", seat: "1" },
-      { clientId: "phone-2", seat: "2" },
-    ]);
-    expect(await second.getSeats()).toEqual([
-      { clientId: "phone-2", seat: "2" },
-    ]);
+    expect(first.getSeats()).toEqual([]);
+    expect(second.getSeats()).toEqual([]);
   });
 });

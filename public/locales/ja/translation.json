@@ -167,7 +167,19 @@
     "reference": "",
     "riichiTracker": "",
     "settings": "",
-    "yourSeatWind": ""
+    "yourSeatWind": "",
+    "newRoom": "",
+    "joinRoom": "",
+    "enterRoomCode": "",
+    "invalidRoomCode": "",
+    "createRoomFailed": "",
+    "selectSeat": "",
+    "selectYourSeat": "",
+    "occupied": "",
+    "occupiedBy": "",
+    "free": "",
+    "seatSelectionFailed": "",
+    "seatTaken": ""
   },
   "pen": {
     "heldBy": "",
