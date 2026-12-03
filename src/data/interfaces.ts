@@ -1,11 +1,13 @@
 import { type Game, type ScoreSettings } from "../../shared/game";
 import {
+  type ClientId,
   type PenResult,
   type PenView,
   type PresenceEntry,
+  type SeatAssignment,
 } from "../../shared/room";
 
-export type { PenResult, PenView, PresenceEntry } from "../../shared/room";
+export type { PenResult, PenView, PresenceEntry, SeatAssignment, ClientId } from "../../shared/room";
 import { type Option } from "../lib/option";
 
 export type RepositoryProvider = () => IRepository;

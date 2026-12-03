@@ -258,7 +258,6 @@ describe("room protocol", () => {
 
 describe("Presence and Nickname", () => {
   it("rejects a blank Nickname with an error", async () => {
-    const { join } = harness();
     const socket = new (class {
       received: ServerRoomMessage[] = [];
       send(data: string) {
@@ -266,7 +265,7 @@ describe("Presence and Nickname", () => {
       }
     })();
     const server = new RoomServer(memoryStore(game), () => [socket]);
-    const clientId = server.connect(socket);
+    server.connect(socket);
 
     // Send hello with blank nickname (should fail)
     await server.receive(socket, JSON.stringify({
@@ -834,5 +833,122 @@ describe("Room expiry", () => {
       t: "error",
       code: "room-expired",
     });
+  });
+});
+
+describe("Seat selection (#21)", () => {
+  it("accepts a seat proposal in hello and assigns it", async () => {
+    const sockets: FakeSocket[] = [];
+    const mockServer = new RoomServer(memoryStore(game), () => sockets);
+    const client = socket();
+    sockets.push(client);
+    mockServer.connect(client);
+
+    await mockServer.receive(
+      client,
+      JSON.stringify({
+        t: "hello",
+        protocol: ROOM_PROTOCOL_VERSION,
+        nickname: "Alice",
+        seat: "1",
+      }),
+    );
+
+    expect(client.received).toContainEqual({
+      t: "seatAssignments",
+      clientId: "phone-1",
+      seat: "1",
+    });
+  });
+
+  it("rejects a second client's seat proposal if the seat is taken", async () => {
+    const { join } = harness();
+    const first = await join("Alice");
+    const sockets = [first.socket];
+    // Manually assign seat to first client
+    const _server = new RoomServer(memoryStore(game), () => sockets);
+    _server.connect(first.socket);
+
+    const second = socket();
+    sockets.push(second);
+    const mockServer = new RoomServer(memoryStore(game), () => sockets);
+    mockServer.connect(second);
+
+    // First client proposes seat 1
+    await mockServer.receive(
+      first.socket,
+      JSON.stringify({
+        t: "hello",
+        protocol: ROOM_PROTOCOL_VERSION,
+        nickname: "Alice",
+        seat: "1",
+      }),
+    );
+
+    // Second client tries to claim same seat
+    await mockServer.receive(
+      second,
+      JSON.stringify({
+        t: "hello",
+        protocol: ROOM_PROTOCOL_VERSION,
+        nickname: "Bob",
+        seat: "1",
+      }),
+    );
+
+    expect(second.received).toContainEqual({
+      t: "error",
+      code: "seat-taken",
+    });
+  });
+
+  it("validates seat proposal matches Wind type", () => {
+    expect(
+      isClientRoomMessage({
+        t: "hello",
+        protocol: ROOM_PROTOCOL_VERSION,
+        nickname: "Alice",
+        seat: "1",
+      }),
+    ).toBe(true);
+    expect(
+      isClientRoomMessage({
+        t: "hello",
+        protocol: ROOM_PROTOCOL_VERSION,
+        nickname: "Alice",
+        seat: "2",
+      }),
+    ).toBe(true);
+    expect(
+      isClientRoomMessage({
+        t: "hello",
+        protocol: ROOM_PROTOCOL_VERSION,
+        nickname: "Alice",
+        seat: "3",
+      }),
+    ).toBe(true);
+    expect(
+      isClientRoomMessage({
+        t: "hello",
+        protocol: ROOM_PROTOCOL_VERSION,
+        nickname: "Alice",
+        seat: "4",
+      }),
+    ).toBe(true);
+    expect(
+      isClientRoomMessage({
+        t: "hello",
+        protocol: ROOM_PROTOCOL_VERSION,
+        nickname: "Alice",
+        seat: "5",
+      }),
+    ).toBe(false);
+  });
+
+  it("allows hello without seat proposal", async () => {
+    const { join } = harness();
+    const { socket: client } = await join("Alice");
+
+    expect(client.received).toContainEqual({ t: "state", game, pen: null });
   });
 });

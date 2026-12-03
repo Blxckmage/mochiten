@@ -14,6 +14,9 @@ export const ROOM_TTL_MS = 12 * 60 * 60 * 1000;
 export const PEN_TTL_MS = 30_000;
 export const PEN_HEARTBEAT_MS = 10_000;
 
+// Re-export Wind for use in client code
+export type { Wind } from "./game";
+
 export function isRoomCode(value: string): boolean {
   return (
     value.length === ROOM_CODE_LENGTH &&
@@ -64,7 +67,7 @@ export interface PresenceEntry {
 }
 
 export type ClientRoomMessage =
-  | { t: "hello"; protocol: number; nickname?: Nickname }
+  | { t: "hello"; protocol: number; nickname?: Nickname; seat?: Wind }
   | { t: "acquire" }
   | { t: "mutate"; game: Game; version?: number }
   | { t: "one-tap"; game: Game; version?: number }
@@ -76,7 +79,8 @@ export type RoomErrorCode =
   | "room-not-found"
   | "room-expired"
   | "invalid-message"
-  | "protocol-mismatch";
+  | "protocol-mismatch"
+  | "seat-taken";
 
 export type ServerRoomMessage =
   | { t: "welcome"; clientId: ClientId }
@@ -99,7 +103,12 @@ export function isClientRoomMessage(
   if (message.t === "hello") {
     return (
       typeof message.protocol === "number" &&
-      (message.nickname === undefined || typeof message.nickname === "string")
+      (message.nickname === undefined || typeof message.nickname === "string") &&
+      (message.seat === undefined ||
+        message.seat === "1" ||
+        message.seat === "2" ||
+        message.seat === "3" ||
+        message.seat === "4")
     );
   }
   if (message.t === "mutate" || message.t === "one-tap") {
@@ -299,27 +308,6 @@ function seatDelivery(
   return deliveries;
 }
 
-function broadcastSeatAssignments(
-  seats: Map<ClientId, Wind>,
-  presence: PresenceState,
-): RoomDelivery[] {
-  const deliveries: RoomDelivery[] = [];
-  // Send seat assignments to each client - each sees only their own seat initially
-  if (!presence || !presence.members) {
-    return deliveries;
-  }
-  for (const clientId of presence.members.keys()) {
-    const ownSeat = seats.get(clientId);
-    if (ownSeat != null) {
-      deliveries.push({
-        target: clientId,
-        message: { t: "seatAssignments", clientId, seat: ownSeat },
-      });
-    }
-  }
-  return deliveries;
-}
-
 // A read must not observe a Game from before a write that has already
 // advanced the Version, or it would pair that Game with the wrong Version.
 async function currentGame(ctx: RoomContext): Promise<Game | undefined> {
@@ -377,6 +365,18 @@ export async function handleRoomMessage(
         },
       ];
     }
+
+    // Validate and assign seat if proposed
+    if (message.seat !== undefined) {
+      const isOccupied = Array.from(ctx.seats.values()).includes(message.seat);
+      if (isOccupied) {
+        return [
+          { target: client, message: { t: "error", code: "seat-taken" } },
+        ];
+      }
+      ctx.seats.set(client, message.seat);
+    }
+
     // Set first client for seat visibility if not already set
     if (ctx.firstClient == null) {
       ctx.firstClient = client;
@@ -397,6 +397,14 @@ export async function handleRoomMessage(
     }
     await touchRoom(ctx);
     const game = await currentGame(ctx);
+    if (!game) {
+      return [
+        {
+          target: client,
+          message: { t: "error", code: "room-not-found" },
+        },
+      ];
+    }
 
     // Build delivery array
     const deliveries: RoomDelivery[] = [...expired, ...presenceDelivery(ctx.presence)];
@@ -417,12 +425,7 @@ export async function handleRoomMessage(
       ctx.version.value,
     ));
 
-    return game ? deliveries : [
-      {
-        target: client,
-        message: { t: "error", code: "room-not-found" },
-      },
-    ];
+    return deliveries;
   }
   await touchRoom(ctx);
   if (message.t === "acquire") {
@@ -443,7 +446,12 @@ export async function handleRoomMessage(
     }
     ctx.penState.holder = client;
     ctx.penState.expiresAt = ctx.now() + PEN_TTL_MS;
-    const game = (await currentGame(ctx))!;
+    const game = await currentGame(ctx);
+    if (!game) {
+      return [
+        { target: client, message: { t: "error", code: "room-not-found" } },
+      ];
+    }
 
     // Broadcast seat assignments to all clients with updated pen holder visibility
     const seatResponses: RoomDelivery[] = [];

@@ -11,11 +11,11 @@ import {
   ROOM_INITIAL_VERSION,
   ROOM_PROTOCOL_VERSION,
   type ServerRoomMessage,
+  type Wind,
 } from "../../shared/room";
 import { readDeviceNickname } from "../lib/nickname";
 import { none, type Option, some } from "../lib/option";
 import { type IRepository, type SeatAssignment } from "./interfaces";
-import { isSeatAssignment } from "../../shared/room";
 
 export type RoomStatus =
   | { t: "connecting" }
@@ -61,7 +61,7 @@ export async function createRoom(game: Game): Promise<string> {
   return body.code;
 }
 
-export function remoteRepository(code: string): RoomRepository {
+export function remoteRepository(code: string, proposedSeat?: Wind): RoomRepository {
   let snapshot: Option<Game> | null = null;
   let status: RoomStatus = { t: "connecting" };
   // The Version the current snapshot was sent at; every write is based on it.
@@ -200,6 +200,7 @@ export function remoteRepository(code: string): RoomRepository {
           t: "hello",
           protocol: ROOM_PROTOCOL_VERSION,
           ...(nickname ? { nickname } : {}),
+          ...(proposedSeat ? { seat: proposedSeat } : {}),
         });
         for (const message of queued.splice(0)) {
           send(message);
