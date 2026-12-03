@@ -13,7 +13,6 @@ import {
 import { createRoom } from "../../data/remote";
 import useLocalStorage from "../../hooks/useLocalStorage";
 import { NICKNAME_STORAGE_KEY } from "../../lib/nickname";
-import { writeDeviceSeat } from "../../lib/seat";
 import { type CompassState } from "../../lib/states";
 import { useDb } from "../../providers/DbProvider";
 import Button from "../Button";
@@ -39,9 +38,7 @@ export function NewCompassDialog({
   const [newCompassInitialScore, setNewCompassInitialScore] = useState(
     settings.sanma ? DEFAULT_SANMA_INITIAL_SCORE : DEFAULT_INITIAL_SCORE,
   );
-  const [newCompassBottomWind, setNewCompassBottomWind] = useState<Wind>(
-    readDeviceSeat() ?? "1",
-  );
+  const [newCompassBottomWind, setNewCompassBottomWind] = useState<Wind>("1");
   const [newCompassSettings, setNewCompassSettings] = useState(settings);
   const [creationFailed, setCreationFailed] = useState(false);
   const initialScoreInputRef = useRef<HTMLInputElement | null>(null);

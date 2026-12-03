@@ -6,7 +6,6 @@ import { DefaultSettings, type Game, newGame } from "../../shared/game";
 import {
   nicknameOf,
   ROOM_TTL_MS,
-  ROOM_PROTOCOL_VERSION,
   type RoomExpiryStore,
   RoomServer,
   type RoomSocket,
