@@ -12,12 +12,29 @@ export default {
       ['room', 'calculator', 'compass', 'storage', 'auth', 'ui'],
     ],
     'subject-case': [2, 'never', ['upper-case', 'pascal-case', 'start-case']],
-    'footer-leading-blank': [2, 'always'],
   },
-  parserPreset: {
-    parserOpts: {
-      // Require issue reference at end: (#N) or (#N, #M, ...)
-      issuePrefixes: ['#'],
+  plugins: [
+    {
+      rules: {
+        'issue-reference-required': (parsed) => {
+          const { subject } = parsed;
+          if (!subject) {
+            return [false, 'subject is required'];
+          }
+          // Pattern: ends with (#N) or (#N, #M, ...) — issue reference required
+          const issuePattern = /\(#\d+(?:,\s*#\d+)*\)$/;
+          if (!issuePattern.test(subject)) {
+            return [
+              false,
+              'subject must end with issue reference like (#21) or (#21, #22)',
+            ];
+          }
+          return [true];
+        },
+      },
     },
+  ],
+  rules: {
+    'issue-reference-required': [2, 'always'],
   },
 };
