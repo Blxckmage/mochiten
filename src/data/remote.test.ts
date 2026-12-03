@@ -6,6 +6,7 @@ import { DefaultSettings, type Game, newGame } from "../../shared/game";
 import {
   nicknameOf,
   ROOM_TTL_MS,
+  ROOM_PROTOCOL_VERSION,
   type RoomExpiryStore,
   RoomServer,
   type RoomSocket,
@@ -594,6 +595,37 @@ describe("Presence and Nickname at the repository seam", () => {
     expect(first.getPresence()).toEqual([
       { clientId: first.getPen().clientId, nickname: "Same Name" },
       { clientId: second.getPen().clientId, nickname: "Same Name" },
+    ]);
+  });
+});
+
+describe("Seats at the repository seam", () => {
+  it("returns the seat each Client owns, keyed by ClientId", async () => {
+    createRoom("ABCDEF");
+    const first = connect("ABCDEF");
+    const second = connect("ABCDEF");
+    await first.getGame("ABCDEF");
+    await second.getGame("ABCDEF");
+
+    expect(await first.getSeats()).toEqual([{ clientId: "phone-1", seat: "1" }]);
+    expect(await second.getSeats()).toEqual([{ clientId: "phone-2", seat: "2" }]);
+  });
+
+  it("returns the seat list with the pen holder included", async () => {
+    createRoom("ABCDEF");
+    const first = connect("ABCDEF");
+    const second = connect("ABCDEF");
+    await first.getGame("ABCDEF");
+    await second.getGame("ABCDEF");
+    // Acquire pen so the holder sees all seats
+    await first.acquirePen();
+
+    expect(await first.getSeats()).toEqual([
+      { clientId: "phone-1", seat: "1" },
+      { clientId: "phone-2", seat: "2" },
+    ]);
+    expect(await second.getSeats()).toEqual([
+      { clientId: "phone-2", seat: "2" },
     ]);
   });
 });

@@ -22,6 +22,13 @@ export interface IRepository {
     options?: { enabled: boolean },
   ) => Option<ScoreSettings> | null;
 
+  // Seat tracking: one Client owns one Seat (GLOSSARY.md, `Seat`). A Client is
+  // not a Seat: the presence list and the seat list are separate. Returns the
+  // seats for every Client that has chosen a position, keyed by ClientId.
+  getSeats: () => SeatAssignment[];
+  useSeats: () => SeatAssignment[];
+  getSeat: (clientId: ClientId) => SeatAssignment | null;
+
   getPen: () => PenView;
   usePen: () => PenView;
   // The connected phones and their labels. Local mode has no presence list.

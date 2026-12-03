@@ -14,7 +14,8 @@ import {
 } from "../../shared/room";
 import { readDeviceNickname } from "../lib/nickname";
 import { none, type Option, some } from "../lib/option";
-import { type IRepository } from "./interfaces";
+import { type IRepository, type SeatAssignment } from "./interfaces";
+import { isSeatAssignment } from "../../shared/room";
 
 export type RoomStatus =
   | { t: "connecting" }
@@ -69,6 +70,7 @@ export function remoteRepository(code: string): RoomRepository {
   // Connected phones and their labels, replaced only by a presence message so
   // the snapshot stays stable for useSyncExternalStore.
   let presence: PresenceEntry[] = [];
+  let seatAssignments: SeatAssignment[] = [];
   let socket: WebSocket | null = null;
   let active = false;
   let failed = false;
@@ -151,6 +153,15 @@ export function remoteRepository(code: string): RoomRepository {
     }
     if (message.t === "pen-lost") {
       setPen({ ...pen, holder: message.winner, deniedBy: message.winner });
+      return;
+    }
+    // Seat assignments arrive as { t: "seatAssignments", clientId, seat }.
+    if (message.t === "seatAssignments") {
+      seatAssignments.push({
+        clientId: message.clientId,
+        seat: message.seat,
+      });
+      notify();
       return;
     }
     if (message.code === "room-not-found") {
@@ -351,6 +362,10 @@ export function remoteRepository(code: string): RoomRepository {
       return presence;
     },
     usePresence: () => useSyncExternalStore(subscribe, () => presence),
+    getSeats: () => seatAssignments,
+    useSeats: () => useSyncExternalStore(subscribe, () => seatAssignments),
+    getSeat: (clientId: string): SeatAssignment | null =>
+      seatAssignments.find((entry) => entry.clientId === clientId) ?? null,
     async acquirePen(): Promise<PenResult> {
       releaseOnGrant = false;
       const result = penReply(

@@ -1,4 +1,4 @@
-import { type Game, isGame } from "./game";
+import { type Game, isGame, type Wind } from "./game";
 
 // A presence message is now part of the protocol; old Clients would treat it
 // as an error instead of ignoring it, so they must be told to reload.
@@ -30,6 +30,28 @@ export function generateRoomCode(): string {
 }
 
 export type ClientId = string;
+
+// A Seat is one player position in a Game, with a wind and a score
+// (GLOSSARY.md, `Seat`): three seats for sanma ("3"), four for yonma ("4").
+// A Client (one phone) owns the Seat it chooses; a Client is not a Seat.
+export interface SeatAssignment {
+  readonly clientId: ClientId;
+  readonly seat: Wind;
+}
+
+export function isSeatAssignment(value: unknown): value is SeatAssignment {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const assignment = value as Record<string, unknown>;
+  return (
+    typeof assignment.clientId === "string" &&
+    (assignment.seat === "1" ||
+      assignment.seat === "2" ||
+      assignment.seat === "3" ||
+      assignment.seat === "4")
+  );
+}
 
 // A Nickname is a device-remembered label for a Client. It is not an account
 // or a Seat, and it never carries a permission. It only labels presence and
@@ -64,6 +86,7 @@ export type ServerRoomMessage =
   | { t: "pen"; holder: ClientId | null }
   | { t: "blocked"; holder: ClientId | null }
   | { t: "pen-lost"; winner: ClientId }
+  | { t: "seatAssignments"; clientId: ClientId; seat: Wind }
   | { t: "error"; code: RoomErrorCode };
 
 export function isClientRoomMessage(
@@ -199,6 +222,8 @@ export interface RoomContext {
   version: VersionState;
   writeBarrier: WriteBarrier;
   presence: PresenceState;
+  seats: Map<ClientId, Wind>;
+  firstClient: ClientId | null;
   now: () => number;
   // Absent when the caller does not own a Room lifetime, such as a protocol
   // test that only exercises the Pen and Version.
@@ -243,6 +268,56 @@ async function touchRoom(ctx: RoomContext): Promise<void> {
 
 function blocked(client: ClientId, holder: ClientId | null): RoomDelivery[] {
   return [{ target: client, message: { t: "blocked", holder } }];
+}
+
+function seatDelivery(
+  seats: Map<ClientId, Wind>,
+  target: ClientId,
+  penHolder: ClientId | null,
+): RoomDelivery[] {
+  const deliveries: RoomDelivery[] = [];
+  // If pen holder exists: pen holder sees all, others see only their own
+  // If no pen holder: everyone sees all seats
+  let visibility: Array<[ClientId, Wind]>;
+  if (penHolder != null && penHolder !== target) {
+    // Not pen holder and pen exists - see only own seat
+    visibility = seats.get(target) ? [[target, seats.get(target)!]] : [];
+  } else {
+    // Either no pen holder, or is pen holder - see all seats
+    visibility = Array.from(seats.entries()).sort((a, b) => {
+      const aNum = Number(a[0].replace(/^phone-/, ""));
+      const bNum = Number(b[0].replace(/^phone-/, ""));
+      return aNum - bNum;
+    });
+  }
+  for (const [clientId, seat] of visibility) {
+    deliveries.push({
+      target,
+      message: { t: "seatAssignments", clientId, seat },
+    });
+  }
+  return deliveries;
+}
+
+function broadcastSeatAssignments(
+  seats: Map<ClientId, Wind>,
+  presence: PresenceState,
+): RoomDelivery[] {
+  const deliveries: RoomDelivery[] = [];
+  // Send seat assignments to each client - each sees only their own seat initially
+  if (!presence || !presence.members) {
+    return deliveries;
+  }
+  for (const clientId of presence.members.keys()) {
+    const ownSeat = seats.get(clientId);
+    if (ownSeat != null) {
+      deliveries.push({
+        target: clientId,
+        message: { t: "seatAssignments", clientId, seat: ownSeat },
+      });
+    }
+  }
+  return deliveries;
 }
 
 // A read must not observe a Game from before a write that has already
@@ -302,36 +377,85 @@ export async function handleRoomMessage(
         },
       ];
     }
+    // Set first client for seat visibility if not already set
+    if (ctx.firstClient == null) {
+      ctx.firstClient = client;
+    }
+    let seatsJustAssigned = false;
+    if (ctx.firstClient !== client && ctx.seats.size === 0) {
+      // Auto-assign seats when second client joins
+      const winds: Wind[] = ["1", "2", "3", "4"];
+      const clients = Array.from(ctx.presence.members.keys());
+      for (let i = 0; i < clients.length; i++) {
+        const clientId = clients[i];
+        const seat = winds[i];
+        if (seat != null) {
+          ctx.seats.set(clientId, seat);
+        }
+      }
+      seatsJustAssigned = true;
+    }
     await touchRoom(ctx);
     const game = await currentGame(ctx);
-    return game
-      ? [
-          ...expired,
-          ...presenceDelivery(ctx.presence),
-          ...stateWithVersion(
-            client,
-            game,
-            ctx.penState.holder,
-            ctx.version.value,
-          ),
-        ]
-      : [
-          {
-            target: client,
-            message: { t: "error", code: "room-not-found" },
-          },
-        ];
+
+    // Build delivery array
+    const deliveries: RoomDelivery[] = [...expired, ...presenceDelivery(ctx.presence)];
+
+    // Send seat assignments to all connected clients
+    if (seatsJustAssigned) {
+      for (const clientId of ctx.presence.members.keys()) {
+        deliveries.push(...seatDelivery(ctx.seats, clientId, ctx.penState.holder));
+      }
+    } else {
+      deliveries.push(...seatDelivery(ctx.seats, client, ctx.penState.holder));
+    }
+
+    deliveries.push(...stateWithVersion(
+      client,
+      game,
+      ctx.penState.holder,
+      ctx.version.value,
+    ));
+
+    return game ? deliveries : [
+      {
+        target: client,
+        message: { t: "error", code: "room-not-found" },
+      },
+    ];
   }
   await touchRoom(ctx);
   if (message.t === "acquire") {
     if (ctx.penState.holder != null && ctx.penState.holder !== client) {
       return [...expired, ...blocked(client, ctx.penState.holder)];
     }
+    // Auto-assign seats when first client acquires pen
+    if (ctx.seats.size === 0) {
+      const winds: Wind[] = ["1", "2", "3", "4"];
+      const clients = Array.from(ctx.presence.members.keys());
+      for (let i = 0; i < clients.length; i++) {
+        const clientId = clients[i];
+        const seat = winds[i];
+        if (seat != null) {
+          ctx.seats.set(clientId, seat);
+        }
+      }
+    }
     ctx.penState.holder = client;
     ctx.penState.expiresAt = ctx.now() + PEN_TTL_MS;
     const game = (await currentGame(ctx))!;
+
+    // Broadcast seat assignments to all clients with updated pen holder visibility
+    const seatResponses: RoomDelivery[] = [];
+    if (ctx.seats.size > 0) {
+      for (const clientId of ctx.presence.members.keys()) {
+        seatResponses.push(...seatDelivery(ctx.seats, clientId, ctx.penState.holder));
+      }
+    }
+
     return [
       ...expired,
+      ...seatResponses,
       ...stateWithVersion(client, game, client, ctx.version.value),
       { target: null, message: { t: "pen", holder: client } },
     ];
@@ -437,6 +561,8 @@ export class RoomServer {
   private penState = createPenSession();
   private versionState = createVersionState();
   private presenceState = createPresenceState();
+  private seats = new Map<ClientId, Wind>();
+  private firstClient: ClientId | null = null;
   private now: () => number;
   private nextClient = 1;
   private writeBarrier = createWriteBarrier();
@@ -462,6 +588,8 @@ export class RoomServer {
       version: this.versionState,
       writeBarrier: this.writeBarrier,
       presence: this.presenceState,
+      seats: this.seats,
+      firstClient: this.firstClient,
       now: this.now,
       expiry: this.expiryStore
         ? {
@@ -584,6 +712,7 @@ export class RoomServer {
     // A phone leaving is a presence change for everyone still connected, and
     // it drops its Pen too. Neither depends on the phone's Nickname.
     this.presenceState.members.delete(client);
+    this.seats.delete(client);
     const deliveries: RoomDelivery[] = presenceDelivery(this.presenceState);
     if (this.penState.holder === client) {
       this.penState.holder = null;
@@ -619,6 +748,10 @@ export class RoomServer {
     }
     await this.ensureExpiry();
     const client = this.register(socket);
+    // Set first client for seat visibility if not already set
+    if (this.firstClient == null && parsed.t === "hello") {
+      this.firstClient = client;
+    }
     this.deliver(await handleRoomMessage(this.context(), parsed, client));
   }
 }
