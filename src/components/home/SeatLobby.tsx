@@ -89,7 +89,7 @@ export function SeatLobby({
 
   const getStartButtonLabel = () => {
     if (!allSeatsOccupied) {
-      return t("home.waitingForPlayers", { count: remainingSeats });
+      return t("common.waiting");
     }
     if (!isPenHolder) {
       return t("home.hostWillStart");
@@ -101,14 +101,18 @@ export function SeatLobby({
     <div className="flex min-h-screen flex-col items-center justify-center gap-y-6 bg-slate-100 px-4 py-8 dark:bg-gray-900">
       {/* Room Code Section */}
       <div className="flex flex-col items-center gap-y-2">
-        <p className="text-sm text-gray-600 dark:text-gray-400">{t("home.roomCode")}</p>
+        <p className="text-sm text-gray-700 dark:text-gray-300">{t("home.roomCode")}</p>
         <div className="flex items-center gap-x-3">
-          <code className="rounded bg-white px-4 py-2 font-mono text-2xl font-bold dark:bg-gray-800">
+          <code className="rounded bg-white px-4 py-2 font-mono text-2xl font-bold text-gray-900 dark:bg-gray-800 dark:text-gray-100">
             {code}
           </code>
           <button
             onClick={handleCopyCode}
-            className="rounded bg-blue-500 px-3 py-2 text-white transition-colors hover:bg-blue-600 dark:bg-blue-600 dark:hover:bg-blue-700"
+            className={`rounded px-3 py-2 text-white transition-colors ${
+              copied
+                ? "bg-green-500 dark:bg-green-600"
+                : "bg-blue-500 hover:bg-blue-600 dark:bg-blue-600 dark:hover:bg-blue-700"
+            }`}
             title={t("home.copyCode")}
           >
             {copied ? "✓" : "📋"}
@@ -118,8 +122,10 @@ export function SeatLobby({
 
       {/* Join Progress */}
       <div className="text-center">
-        <p className="text-lg font-semibold">{t("home.joinProgress", { joined: occupiedCount, total: 4 })}</p>
-        <p className="text-sm text-gray-600 dark:text-gray-400">{t("home.youAre", { name: deviceNickname })}</p>
+        <p className="text-lg font-semibold text-gray-900 dark:text-white">{t("home.joinProgress", { joined: occupiedCount, total: 4 })}</p>
+        {userSeat && (
+          <p className="text-sm text-gray-700 dark:text-gray-300">{t("home.youAre", { name: deviceNickname })}</p>
+        )}
       </div>
 
       {/* Seat Grid */}
@@ -128,7 +134,7 @@ export function SeatLobby({
           const occupant = occupiedSeats.find((assignment) => assignment.seat === seat);
           const isOccupied = occupant !== undefined;
           const isSelected = selectedSeat === seat;
-          const isUserSeat = userSeat?.seat === seat;
+          const isUserSeat = userSeat?.seat === seat || (selectedSeat === seat && loading);
 
           return (
             <button
@@ -137,20 +143,19 @@ export function SeatLobby({
               disabled={isOccupied || loading}
               className={`flex h-28 w-28 flex-col items-center justify-center rounded-xl transition-all ${
                 isOccupied
-                  ? "cursor-not-allowed bg-gray-400 text-gray-600 dark:bg-gray-700 dark:text-gray-500"
+                  ? "cursor-not-allowed bg-gray-400 text-gray-700 dark:bg-gray-700 dark:text-gray-300"
                   : isSelected
-                    ? "cursor-pointer border-4 border-blue-500 bg-blue-100 dark:border-blue-400 dark:bg-blue-900"
+                    ? "cursor-wait border-4 border-blue-500 bg-blue-100 dark:border-blue-400 dark:bg-blue-900"
                     : isUserSeat
                       ? "cursor-pointer border-2 border-green-500 bg-green-50 dark:border-green-400 dark:bg-green-900"
-                      : loading
-                        ? "cursor-wait bg-slate-300 dark:bg-sky-900"
-                        : "cursor-pointer bg-slate-200 hover:bg-slate-300 dark:bg-sky-800 dark:hover:bg-sky-700"
+                      : "cursor-pointer bg-slate-200 hover:bg-slate-300 dark:bg-sky-800 dark:hover:bg-sky-700"
               }`}
             >
               <div className="text-4xl font-bold">{getWindSymbolTranslated(seat)(t)}</div>
-              <div className="mt-1 text-xs font-semibold">
+              <div className="mt-1 text-xs font-semibold text-gray-800 dark:text-gray-200">
                 {isOccupied ? occupant.nickname || t("home.occupied") : t("home.free")}
               </div>
+              {loading && isSelected && <div className="animate-spin text-2xl">⟳</div>}
             </button>
           );
         })}

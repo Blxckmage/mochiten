@@ -22,7 +22,8 @@ export default function Room() {
 
 function RoomView({ code }: { code: string }) {
   const [seatError, setSeatError] = useState<string | null>(null);
-  const repository = useMemo(() => remoteRepository(code), [code]);
+  const [proposedSeat, setProposedSeat] = useState<Wind | undefined>(undefined);
+  const repository = useMemo(() => remoteRepository(code, proposedSeat), [code, proposedSeat]);
   useEffect(() => () => repository.close(), [repository]);
   const status = repository.useStatus();
   const seatAssignments = repository.useSeats();
@@ -34,10 +35,12 @@ function RoomView({ code }: { code: string }) {
 
   // Clear seat error when status changes
   useEffect(() => {
-    if (status.t !== "seat-taken") {
+    if (status.t === "seat-taken") {
+      setSeatError(t("home.seatTaken"));
+    } else {
       setSeatError(null);
     }
-  }, [status.t]);
+  }, [status.t, t]);
 
   if (
     status.t === "not-found" ||
@@ -62,7 +65,7 @@ function RoomView({ code }: { code: string }) {
 
   // Derive isPenHolder: check if current client holds the Pen
   const pen = repository.usePen();
-  const isPenHolder = pen.holder === pen.clientId;
+  const isPenHolder = pen.clientId != null && pen.holder === pen.clientId && pen.holder != null;
 
   // Load device nickname from localStorage; default to empty string
   const deviceNickname = readDeviceNickname() ?? "";
@@ -89,11 +92,10 @@ function RoomView({ code }: { code: string }) {
         error={seatError}
         onSeatSelected={(seat: Wind) => {
           setSeatError(null);
-          repository.setSeat(seat);
+          setProposedSeat(seat);
         }}
         onGameReady={() => {
           void navigate(`/room/${code}`, {
-            replace: true,
             state: { created },
           });
         }}

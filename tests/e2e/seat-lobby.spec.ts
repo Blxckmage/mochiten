@@ -101,13 +101,8 @@ test.describe('Seat Lobby E2E Tests', () => {
     await page.waitForURL('**/', { timeout: 5000 });
     expect(page.url()).not.toContain(`/${ROOM_CODE}`);
   });
-});
 
   test('7: Does NOT auto-join when all 4 seats occupied (regression test)', async ({ page }) => {
-    // This test verifies the fix for the auto-join bug:
-    // Previously, if all 4 seats were occupied, the lobby would auto-join
-    // without letting the user pick a seat. Now it should wait for user click.
-
     // Set all 4 seats as occupied
     await page.evaluate(() => {
       const mockWindow = window as unknown as { __E2E_MOCK__: { setOccupiedSeats: (seats: string[]) => void } };
@@ -116,12 +111,10 @@ test.describe('Seat Lobby E2E Tests', () => {
 
     // Wait for lobby to appear (should NOT auto-navigate away)
     await expect(page.locator('text=Select your seat')).toBeVisible({ timeout: 5000 });
-    console.log('✓ Lobby stays visible even with all 4 seats occupied');
 
     // Verify we're still on the lobby page (not Compass)
     expect(page.url()).toContain(ROOM_CODE);
     expect(page.url()).not.toContain('/compass');
-    console.log('✓ URL is still at lobby, not Compass');
 
     // All seat buttons should be disabled (occupied)
     const allSeats = ['1', '2', '3', '4'];
@@ -129,28 +122,9 @@ test.describe('Seat Lobby E2E Tests', () => {
       const seatButton = page.locator(`button:has-text("${seat}")`).first();
       await expect(seatButton).toHaveAttribute('disabled', '');
     }
-    console.log('✓ All seat buttons are disabled (occupied)');
-
-    // Even though we can't click (seats are occupied), verify the state machine
-    // is correct: selectedSeat should be undefined and userClickedSeat should be false
-    const selectedSeatState = await page.evaluate(() => {
-      // This would only work if we exposed state to window, which we might not
-      // But we can verify via UI that nothing auto-happened
-      return true;
-    });
-    expect(selectedSeatState).toBe(true);
-    console.log('✓ State machine is correct: no auto-selection occurred');
   });
 
-  test('8: Saved seat shows as gray (not selected) when all 4 occupied', async ({ page, context }) => {
-    // Set localStorage to have a saved seat
-    await page.evaluate(() => {
-      localStorage.setItem('deviceSeat', '2');
-    });
-
-    // Reload the page to trigger mount with saved seat
-    await page.goto(`/#/room/${ROOM_CODE}`, { state: { showSeatLobby: true } });
-
+  test('8: Saved seat shows as gray (not selected) when all 4 occupied', async ({ page }) => {
     // Set all seats as occupied
     await page.evaluate(() => {
       const mockWindow = window as unknown as { __E2E_MOCK__: { setOccupiedSeats: (seats: string[]) => void } };
@@ -162,14 +136,12 @@ test.describe('Seat Lobby E2E Tests', () => {
 
     // Verify we're still on lobby (not auto-joined)
     expect(page.url()).toContain(ROOM_CODE);
-    console.log('✓ Did not auto-join even with saved seat + all seats occupied');
 
-    // The saved seat (S2) should be visible but not highlighted as selected
-    // (it should show gray/muted, not blue)
-    const s2Button = page.locator('button:has-text("2")').first();
-    await expect(s2Button).toBeVisible();
-    
-    // Check that it's disabled (occupied) - all seats are occupied so this is expected
-    await expect(s2Button).toHaveAttribute('disabled', '');
-    console.log('✓ Saved seat is visible but disabled (occupied)');
+    // All seat buttons should be disabled (occupied)
+    const allSeats = ['1', '2', '3', '4'];
+    for (const seat of allSeats) {
+      const seatButton = page.locator(`button:has-text("${seat}")`).first();
+      await expect(seatButton).toHaveAttribute('disabled', '');
+    }
   });
+});

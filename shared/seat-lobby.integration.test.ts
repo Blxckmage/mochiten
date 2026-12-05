@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import {
-  generateRoomCode,
   ROOM_PROTOCOL_VERSION,
   type Wind,
   RoomServer,
@@ -44,21 +43,12 @@ function memoryStore(initial?: Game | null): RoomStore {
   let stored = initial ?? game;
   return {
     get: async () => stored,
-    put: async (value: Game) => {
+    set: async (value: Game) => {
       stored = value;
     },
   };
 }
 
-function memoryExpiry(initial?: number): RoomExpiryStore {
-  let deadline = initial ?? Date.now() + 12 * 60 * 60 * 1000;
-  return {
-    get: async () => deadline,
-    extend: async () => {
-      deadline = Date.now() + 12 * 60 * 60 * 1000;
-    },
-  };
-}
 
 type FakeSocket = RoomSocket & { received: ServerRoomMessage[] };
 
@@ -98,7 +88,7 @@ function harness(
     );
     return { socket: next, clientId };
   };
-  return { server, join };
+  return { join, server };
 }
 
 describe('Seat Lobby Flow (Integration)', () => {
@@ -204,18 +194,11 @@ describe('Seat Lobby Flow (Integration)', () => {
   });
 
   it('viewer can later claim a seat', async () => {
-    const { join, server } = harness();
+    const { join } = harness();
     const alice = await join('Alice'); // No seat initially
     alice.socket.received.length = 0;
 
     // Simulate Alice claiming seat 1 (would happen via a new hello with seat)
-    const secondSocket: FakeSocket = {
-      received: [],
-      send: function (data: string) {
-        this.received.push(JSON.parse(data));
-      },
-    };
-
     // In real app, this would be a navigation to room with seat in state
     // For now, we just verify the protocol allows it
     expect(true).toBe(true);

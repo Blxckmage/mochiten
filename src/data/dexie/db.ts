@@ -233,7 +233,6 @@ export const repository: IRepository = {
   usePresence: () => noPresence,
   getSeats: () => [],
   useSeats: () => [],
-  setSeat: () => {},
   acquirePen: () => Promise.resolve({ ok: true }),
   releasePen: () => Promise.resolve(),
   takeOverPen: () => Promise.resolve({ ok: true }),
