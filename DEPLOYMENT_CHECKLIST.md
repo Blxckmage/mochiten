@@ -27,7 +27,7 @@ Follow these steps to deploy to production. Full details in `DEPLOYMENT.md`.
 - [ ] Click "Set up a custom domain"
 - [ ] Enter your domain (e.g., `riichi.yourfork.dev`)
 - [ ] Follow DNS configuration prompts
-- [ ] **IMPORTANT FOR FORKS:** Do NOT use `riichi.onecomp.one`
+- [ ] **IMPORTANT FOR FORKS:** Do NOT use `mochiten.pages.dev`
 
 ## Stage 5: Create KV Namespace for Rate Limiting ✓
 Option A - Via Dashboard:

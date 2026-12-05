@@ -630,8 +630,12 @@ describe("Seats at the repository seam", () => {
       { clientId: "phone-1", seat: "1" },
       { clientId: "phone-2", seat: "2" },
     ];
-    expect(first.getSeats()).toEqual(all);
-    expect(second.getSeats()).toEqual(all);
+    
+    // Wait for both clients to receive complete seat snapshot
+    await vi.waitFor(() => {
+      expect(first.getSeats()).toEqual(all);
+      expect(second.getSeats()).toEqual(all);
+    });
   });
 
   it("reports a rejected Seat proposal without failing the Room", async () => {

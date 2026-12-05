@@ -45,11 +45,11 @@ If you're deploying a fork:
 
 1. After Pages project is created, go to "Custom domains"
 2. Add your custom domain (e.g., `riichi.yourfork.dev`)
-3. **Do NOT publish the upstream CNAME** (`riichi.onecomp.one`)
+3. **Do NOT publish the upstream CNAME** (`mochiten.pages.dev`)
 4. Use only your fork's custom domain
 
 If upstream maintainer is deploying:
-- May use `riichi.onecomp.one` or similar upstream domain
+- May use `mochiten.pages.dev` or similar upstream domain
 - Forks should use distinct domain to avoid conflicts
 
 ### 1d. Deploy
