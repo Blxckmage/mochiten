@@ -28,6 +28,8 @@ export interface IRepository {
   // seats for every Client that has chosen a position, keyed by ClientId.
   getSeats: () => SeatAssignment[];
   useSeats: () => SeatAssignment[];
+  getSeat: (clientId: string) => SeatAssignment | undefined;
+  useSeat: (clientId: string) => SeatAssignment | undefined;
 
   getPen: () => PenView;
   usePen: () => PenView;

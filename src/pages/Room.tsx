@@ -7,6 +7,7 @@ import Button from "../components/Button";
 import { SeatLobby } from "../components/home/SeatLobby";
 import { remoteRepository } from "../data/remote";
 import { readDeviceNickname } from "../lib/nickname";
+import { readDeviceSeat, writeDeviceSeat, isValidWind } from "../lib/seat";
 import { type CompassState } from "../lib/states";
 
 import { DbContext } from "../providers/DbProvider";
@@ -22,7 +23,12 @@ export default function Room() {
 
 function RoomView({ code }: { code: string }) {
   const [seatError, setSeatError] = useState<string | null>(null);
-  const [proposedSeat, setProposedSeat] = useState<Wind | undefined>(undefined);
+  
+  // Initialize proposedSeat from localStorage (issue #19)
+  const [proposedSeat, setProposedSeat] = useState<Wind | undefined>(() => {
+    const saved = readDeviceSeat();
+    return saved && isValidWind(saved) ? saved : undefined;
+  });
   const repository = useMemo(() => remoteRepository(code, proposedSeat), [code, proposedSeat]);
   useEffect(() => () => repository.close(), [repository]);
   const status = repository.useStatus();
@@ -93,6 +99,8 @@ function RoomView({ code }: { code: string }) {
         onSeatSelected={(seat: Wind) => {
           setSeatError(null);
           setProposedSeat(seat);
+          writeDeviceSeat(seat); // issue #19: persist seat to localStorage
+          void repository.acquirePen(); // issue #24: auto-acquire pen on seat selection
         }}
         onGameReady={() => {
           void navigate(`/room/${code}`, {
