@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { readDeviceSeat, writeDeviceSeat } from "./seat";
+import { readDeviceSeat, writeDeviceSeat, isValidWind, clearDeviceSeat } from "./seat";
 
 describe("readDeviceSeat / writeDeviceSeat", () => {
   it("writes a seat and reads it back", () => {
@@ -24,5 +24,27 @@ describe("readDeviceSeat / writeDeviceSeat", () => {
     writeDeviceSeat("  ");
     expect(getItem).not.toHaveBeenCalledWith("mochiten.seat");
     expect(readDeviceSeat()).toBeNull();
+  });
+});
+
+describe("isValidWind", () => {
+  it("validates Wind values", () => {
+    expect(isValidWind("1")).toBe(true);
+    expect(isValidWind("2")).toBe(true);
+    expect(isValidWind("3")).toBe(true);
+    expect(isValidWind("4")).toBe(true);
+    expect(isValidWind("0")).toBe(false);
+    expect(isValidWind("5")).toBe(false);
+    expect(isValidWind("")).toBe(false);
+    expect(isValidWind("invalid")).toBe(false);
+  });
+});
+
+describe("clearDeviceSeat", () => {
+  it("clears the seat from storage", () => {
+    const removeItem = vi.fn();
+    vi.stubGlobal("localStorage", { getItem: vi.fn(), setItem: vi.fn(), removeItem });
+    clearDeviceSeat();
+    expect(removeItem).toHaveBeenCalledWith("mochiten.seat");
   });
 });

@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DefaultSettings, type Game, newGame, type Wind } from "../../shared/game";
+import { DefaultSettings, type Game, newGame } from "../../shared/game";
 import {
   nicknameOf,
   ROOM_TTL_MS,
@@ -10,6 +10,7 @@ import {
   RoomServer,
   type RoomSocket,
   type RoomStore,
+  type Wind,
 } from "../../shared/room";
 import { NICKNAME_STORAGE_KEY } from "../lib/nickname";
 import { none, some } from "../lib/option";
@@ -187,8 +188,12 @@ function rememberNickname(nickname: string | undefined): void {
   );
 }
 
-function connect(code: string, seat?: Wind): RoomRepository {
-  const repository = remoteRepository(code, seat);
+function connect(code: string, proposedSeat?: string): RoomRepository {
+  // Type guard: validate proposedSeat is a valid Wind ("1" | "2" | "3" | "4")
+  const validSeat = proposedSeat && ["1", "2", "3", "4"].includes(proposedSeat)
+    ? (proposedSeat as Wind)
+    : undefined;
+  const repository = remoteRepository(code, validSeat);
   opened.push(repository);
   return repository;
 }
@@ -651,5 +656,16 @@ describe("Seats at the repository seam", () => {
 
     expect(first.getSeats()).toEqual([]);
     expect(second.getSeats()).toEqual([]);
+  });
+
+  it("proposes a seat when passed to connect", async () => {
+    createRoom("ABCDEF");
+    const client = connect("ABCDEF", "1");
+    await client.getGame("ABCDEF");
+
+    // After connecting with proposedSeat, the server should assign the seat
+    await vi.waitFor(() =>
+      expect(client.getSeats()).toEqual([{ clientId: "phone-1", seat: "1" }]),
+    );
   });
 });
