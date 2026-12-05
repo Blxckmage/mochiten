@@ -189,7 +189,11 @@ function rememberNickname(nickname: string | undefined): void {
 }
 
 function connect(code: string, proposedSeat?: string): RoomRepository {
-  const repository = remoteRepository(code, proposedSeat as unknown as Wind | undefined);
+  // Type guard: validate proposedSeat is a valid Wind ("1" | "2" | "3" | "4")
+  const validSeat = proposedSeat && ["1", "2", "3", "4"].includes(proposedSeat)
+    ? (proposedSeat as Wind)
+    : undefined;
+  const repository = remoteRepository(code, validSeat);
   opened.push(repository);
   return repository;
 }
