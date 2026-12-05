@@ -29,12 +29,14 @@ export default function App() {
     <div className="min-h-screen bg-slate-200 text-black dark:bg-gray-900 dark:text-white">
       <div className="fixed top-0 right-0">
         <a
-          href="https://github.com/1Computer1/riichi-tracker"
+          href="https://github.com/Blxckmage/mochiten"
+          title="Riichi Tracker source code (AGPL-3.0)"
           target="_blank"
           rel="noopener noreferrer"
         >
           <img
             src={`${import.meta.env.BASE_URL}github/github-corner-right.svg`}
+            alt="View source code on GitHub"
           />
         </a>
       </div>
@@ -145,6 +147,25 @@ export default function App() {
       {openPreferencesDialog && (
         <PreferencesDialog onClose={() => setOpenPreferencesDialog(false)} />
       )}
+      <div className="fixed bottom-0 left-0 right-0 border-t border-gray-400 bg-white/80 px-4 py-2 text-center text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-800/80 dark:text-gray-400">
+        <a
+          href="https://github.com/Blxckmage/mochiten"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline hover:text-blue-600 dark:hover:text-blue-400"
+        >
+          Riichi Tracker
+        </a>
+        {" — "}
+        <a
+          href="https://www.gnu.org/licenses/agpl-3.0.html"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline hover:text-blue-600 dark:hover:text-blue-400"
+        >
+          AGPL-3.0 License
+        </a>
+      </div>
     </div>
   );
 }

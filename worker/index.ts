@@ -8,6 +8,31 @@ import {
 
 interface Env {
   ROOMS: DurableObjectNamespace;
+  RATE_LIMIT: KVNamespace;
+}
+
+/**
+ * Rate limiting: max 10 rooms per IP per hour.
+ * Returns true if request should be allowed, false if rate limit exceeded.
+ */
+async function checkRateLimit(
+  ip: string,
+  env: Env,
+): Promise<boolean> {
+  const key = `rl:${ip}`;
+  const count = await env.RATE_LIMIT.get(key, "json");
+  const current = (count as { count: number } | null)?.count ?? 0;
+
+  if (current >= 10) {
+    return false;
+  }
+
+  // Increment counter, set 1 hour TTL
+  await env.RATE_LIMIT.put(key, JSON.stringify({ count: current + 1 }), {
+    expirationTtl: 3600,
+  });
+
+  return true;
 }
 
 function json(value: unknown, status = 200): Response {
@@ -22,6 +47,17 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === "POST" && url.pathname === "/rooms") {
+      // Rate limit: extract client IP from CF-Connecting-IP header
+      const clientIp = request.headers.get("CF-Connecting-IP") ?? "unknown";
+      const allowed = await checkRateLimit(clientIp, env);
+
+      if (!allowed) {
+        return new Response(
+          JSON.stringify({ error: "Rate limit exceeded. Max 10 rooms per hour." }),
+          { status: 429, headers: { "content-type": "application/json" } },
+        );
+      }
+
       let game: unknown;
       try {
         game = await request.json();
