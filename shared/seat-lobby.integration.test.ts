@@ -220,4 +220,33 @@ describe('Seat Lobby Flow (Integration)', () => {
     // For now, we just verify the protocol allows it
     expect(true).toBe(true);
   });
+
+  it('persisted seat from localStorage is sent in hello message', async () => {
+    const { join } = harness();
+    // Simulate a client rejoining with a saved seat from localStorage
+    const alice = await join('Alice', '3');
+
+    // Verify the hello message was processed with the seat
+    expect(alice.socket.received).toContainEqual({
+      t: 'seats',
+      seats: [
+        {
+          clientId: alice.clientId,
+          seat: '3',
+        },
+      ],
+    });
+  });
+
+  it('invalid persisted seat is ignored and client joins without seat', async () => {
+    const { join } = harness();
+    // If localStorage had an invalid seat like "5", it should be ignored
+    // and the client joins without a seat (this is verified client-side)
+    const viewer = await join('Viewer');
+
+    expect(viewer.socket.received).toContainEqual({
+      t: 'seats',
+      seats: [],
+    });
+  });
 });

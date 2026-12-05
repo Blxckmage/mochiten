@@ -62,7 +62,8 @@ export async function createRoom(game: Game): Promise<string> {
   return body.code;
 }
 
-export function remoteRepository(code: string, proposedSeat?: Wind): RoomRepository {
+export function remoteRepository(code: string): RoomRepository {
+  let proposedSeat: Wind | undefined;
   let snapshot: Option<Game> | null = null;
   let status: RoomStatus = { t: "connecting" };
   // The Version the current snapshot was sent at; every write is based on it.
@@ -368,8 +369,16 @@ export function remoteRepository(code: string, proposedSeat?: Wind): RoomReposit
     usePresence: () => useSyncExternalStore(subscribe, () => presence),
     getSeats: () => seatAssignments,
     useSeats: () => useSyncExternalStore(subscribe, () => seatAssignments),
-    getSeat: (clientId: string): SeatAssignment | null =>
-      seatAssignments.find((entry) => entry.clientId === clientId) ?? null,
+    setSeat(seat: Wind): void {
+      proposedSeat = seat;
+      const nickname = readDeviceNickname();
+      send({
+        t: "hello",
+        protocol: ROOM_PROTOCOL_VERSION,
+        ...(nickname ? { nickname } : {}),
+        seat,
+      });
+    },
     async acquirePen(): Promise<PenResult> {
       releaseOnGrant = false;
       const result = penReply(

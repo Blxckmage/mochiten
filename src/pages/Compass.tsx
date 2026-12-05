@@ -5,7 +5,7 @@ import { HiArrowLeft, HiArrowUp, HiCog } from "react-icons/hi";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { type Game } from "../../shared/game";
-import { nicknameOf } from "../../shared/room";
+import { nicknameOf, type Wind } from "../../shared/room";
 import Button from "../components/Button";
 import TileButton from "../components/calculator/TileButton";
 import CircleButton from "../components/CircleButton";
@@ -25,11 +25,13 @@ import { useDb } from "../providers/DbProvider";
 export default function Compass({
   gameId,
   roomCode,
+  playerSeat,
   initialShare = false,
   onLeave,
 }: {
   gameId?: string;
   roomCode?: string;
+  playerSeat?: Wind;
   initialShare?: boolean;
   onLeave?: () => void;
 } = {}) {
@@ -66,6 +68,7 @@ export default function Compass({
           locState={locState}
           game={game.value}
           roomCode={roomCode}
+          playerSeat={playerSeat}
           initialShare={initialShare}
           onLeave={onLeave}
         />
@@ -93,6 +96,7 @@ function CompassWithGame({
   locState,
   game,
   roomCode,
+  playerSeat,
   initialShare,
   onLeave,
 }: {
@@ -100,6 +104,7 @@ function CompassWithGame({
   locState: CompassState;
   game: Game;
   roomCode?: string;
+  playerSeat?: Wind;
   initialShare?: boolean;
   onLeave?: () => void;
 }) {
@@ -225,6 +230,22 @@ function CompassWithGame({
     }
   };
 
+
+  // Map seat indices so the player always sees their seat at the bottom (ix=0).
+  // If playerSeat is provided (in a Room), rotate the board accordingly.
+  // playerSeat is a Wind ("1"=East, "2"=South, "3"=West, "4"=North).
+  // The display layout is: bottom=0, right=1, top=2, left=3.
+  // So if player is South ("2"), we rotate 1 index: display index = (game index - 1) % 4
+  const getDisplayIndex = (gameIndex: number): number => {
+    if (!playerSeat) {
+      // No player seat, use game's bottomWind for rotation
+      return gameIndex;
+    }
+    // playerSeat is "1"–"4", convert to 0–3
+    const playerSeatIndex = Number(playerSeat) - 1;
+    // Rotation: shift all indices so playerSeatIndex becomes 0
+    return (gameIndex - playerSeatIndex + 4) % 4;
+  };
   return useFourWayCompass !== "false" ? (
     <div className="relative h-screen w-screen">
       {shareBadge}
@@ -233,12 +254,12 @@ function CompassWithGame({
       <div className="absolute bottom-0 left-1/2 -translate-x-1/2">
         <div className="h-fit w-[min(70vh,70vw)]">
           <ScoreDisplayInCompass
-            ix={0}
+            ix={getDisplayIndex(0)}
             oldScores={oldScores}
             game={game}
-            onScoreClick={() => setScoreUpdater(0)}
-            onTileClick={() => setWinner(0)}
-            onRiichiClick={() => void toggleRiichiStick(0)}
+            onScoreClick={() => setScoreUpdater(getDisplayIndex(0))}
+            onTileClick={() => setWinner(getDisplayIndex(0))}
+            onRiichiClick={() => void toggleRiichiStick(getDisplayIndex(0))}
           />
         </div>
       </div>
@@ -246,24 +267,24 @@ function CompassWithGame({
         <div className="h-[min(70vh,70vw)] w-fit rotate-180">
           <ScoreDisplayInCompass
             vertical
-            ix={1}
+            ix={getDisplayIndex(1)}
             oldScores={oldScores}
             game={game}
-            onScoreClick={() => setScoreUpdater(1)}
-            onTileClick={() => setWinner(1)}
-            onRiichiClick={() => void toggleRiichiStick(1)}
+            onScoreClick={() => setScoreUpdater(getDisplayIndex(1))}
+            onTileClick={() => setWinner(getDisplayIndex(1))}
+            onRiichiClick={() => void toggleRiichiStick(getDisplayIndex(1))}
           />
         </div>
       </div>
       <div className="absolute top-0 left-1/2 -translate-x-1/2">
         <div className="h-fit w-[min(70vh,70vw)] rotate-180">
           <ScoreDisplayInCompass
-            ix={2}
+            ix={getDisplayIndex(2)}
             oldScores={oldScores}
             game={game}
-            onScoreClick={() => setScoreUpdater(2)}
-            onTileClick={() => setWinner(2)}
-            onRiichiClick={() => void toggleRiichiStick(2)}
+            onScoreClick={() => setScoreUpdater(getDisplayIndex(2))}
+            onTileClick={() => setWinner(getDisplayIndex(2))}
+            onRiichiClick={() => void toggleRiichiStick(getDisplayIndex(2))}
           />
         </div>
       </div>
@@ -272,12 +293,12 @@ function CompassWithGame({
           <div className="h-[min(70vh,70vw)] w-fit">
             <ScoreDisplayInCompass
               vertical
-              ix={3}
+              ix={getDisplayIndex(3)}
               oldScores={oldScores}
               game={game}
-              onScoreClick={() => setScoreUpdater(3)}
-              onTileClick={() => setWinner(3)}
-              onRiichiClick={() => void toggleRiichiStick(3)}
+              onScoreClick={() => setScoreUpdater(getDisplayIndex(3))}
+              onTileClick={() => setWinner(getDisplayIndex(3))}
+              onRiichiClick={() => void toggleRiichiStick(getDisplayIndex(3))}
             />
           </div>
         </div>

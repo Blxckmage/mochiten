@@ -108,6 +108,18 @@ export function getWindNameTranslated(
     }[w];
   };
 }
+export function getWindSymbolTranslated(
+  w: Wind,
+): (t: TFunction<"translation", undefined>) => string {
+  return (t) => {
+    const windKey = { 1: "east", 2: "south", 3: "west", 4: "north" }[w] as
+      | "east"
+      | "south"
+      | "west"
+      | "north";
+    return t(`common.windSymbol.${windKey}`);
+  };
+}
 
 export interface Hand {
   /**

@@ -9,7 +9,7 @@ import {
 } from "../../../shared/game";
 import { type PenView, type PresenceEntry } from "../../../shared/room";
 import { none, type Option, some } from "../../lib/option";
-import { type IRepository, type SeatAssignment } from "../interfaces";
+import { type IRepository } from "../interfaces";
 
 // Local mode owns the Game outright: no Pen UI, no blocking, no heartbeat.
 const heldPen: PenView = { holder: "local", clientId: "local", deniedBy: null };
@@ -233,7 +233,7 @@ export const repository: IRepository = {
   usePresence: () => noPresence,
   getSeats: () => [],
   useSeats: () => [],
-  getSeat: (_clientId: string): SeatAssignment | null => null,
+  setSeat: () => {},
   acquirePen: () => Promise.resolve({ ok: true }),
   releasePen: () => Promise.resolve(),
   takeOverPen: () => Promise.resolve({ ok: true }),
