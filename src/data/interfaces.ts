@@ -1,6 +1,5 @@
 import { type Game, type ScoreSettings } from "../../shared/game";
 import {
-  type ClientId,
   type PenResult,
   type PenView,
   type PresenceEntry,
@@ -29,7 +28,6 @@ export interface IRepository {
   // seats for every Client that has chosen a position, keyed by ClientId.
   getSeats: () => SeatAssignment[];
   useSeats: () => SeatAssignment[];
-  getSeat: (clientId: ClientId) => SeatAssignment | null;
 
   getPen: () => PenView;
   usePen: () => PenView;

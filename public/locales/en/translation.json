@@ -119,6 +119,12 @@
       "5": "Quintuple Yakuman",
       "6": "Sextuple Yakuman",
       "over": "{{value}}× Yakuman"
+    },
+    "windSymbol": {
+      "east": "東",
+      "south": "南",
+      "west": "西",
+      "north": "北"
     }
   },
   "compass": {
@@ -197,7 +203,16 @@
     "occupiedBy": "Occupied by {{nickname}}",
     "free": "Free",
     "seatSelectionFailed": "Seat selection failed",
-    "seatTaken": "That seat was just taken. Pick another."
+    "seatTaken": "That seat was just taken. Pick another.",
+    "allSeatsOccupied": "All seats occupied - ready to start!",
+    "roomCode": "Room Code",
+    "copyCode": "Copy code to clipboard",
+    "joinProgress": "{{joined}} of {{total}} players joined",
+    "youAre": "You: {{name}}",
+    "gameReady": "Game ready! Start to begin.",
+    "waitingForPlayers": "Waiting for {{count}} more player(s)",
+    "startGame": "Start Game",
+    "hostWillStart": "(Host will start when ready)"
   },
   "pen": {
     "heldBy": "Pen held by {{holder}}",

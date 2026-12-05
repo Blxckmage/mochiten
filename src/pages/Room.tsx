@@ -6,7 +6,9 @@ import { isRoomCode, type Wind } from "../../shared/room";
 import Button from "../components/Button";
 import { SeatLobby } from "../components/home/SeatLobby";
 import { remoteRepository } from "../data/remote";
+import { readDeviceNickname } from "../lib/nickname";
 import { type CompassState } from "../lib/states";
+
 import { DbContext } from "../providers/DbProvider";
 import Compass from "./Compass";
 
@@ -19,12 +21,9 @@ export default function Room() {
 }
 
 function RoomView({ code }: { code: string }) {
-  const [proposedSeat, setProposedSeat] = useState<Wind | undefined>();
   const [seatError, setSeatError] = useState<string | null>(null);
-  const repository = useMemo(
-    () => remoteRepository(code, proposedSeat),
-    [code, proposedSeat],
-  );
+  const [proposedSeat, setProposedSeat] = useState<Wind | undefined>(undefined);
+  const repository = useMemo(() => remoteRepository(code, proposedSeat), [code, proposedSeat]);
   useEffect(() => () => repository.close(), [repository]);
   const status = repository.useStatus();
   const seatAssignments = repository.useSeats();
@@ -32,34 +31,16 @@ function RoomView({ code }: { code: string }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
-  const showSeatLobby = (location.state as { showSeatLobby?: boolean } | null)
-    ?.showSeatLobby;
   const created = (location.state as { created?: boolean } | null)?.created;
 
-  // A rejected proposal keeps the Lobby on screen and reconnects without a
-  // Seat so the other Seats are fresh. The next pick clears the message.
+  // Clear seat error when status changes
   useEffect(() => {
-    if (status.t !== "seat-taken") {
-      return;
+    if (status.t === "seat-taken") {
+      setSeatError(t("home.seatTaken"));
+    } else {
+      setSeatError(null);
     }
-    setSeatError("home.seatTaken");
-    setProposedSeat(undefined);
-  }, [status.t]);
-
-  // Once the chosen Seat is live, drop the Lobby flag so a reload opens the
-  // Compass instead of asking for a Seat again.
-  useEffect(() => {
-    if (
-      showSeatLobby &&
-      proposedSeat !== undefined &&
-      status.t === "connected"
-    ) {
-      void navigate(`/room/${code}`, {
-        replace: true,
-        state: { created },
-      });
-    }
-  }, [code, created, navigate, proposedSeat, showSeatLobby, status.t]);
+  }, [status.t, t]);
 
   if (
     status.t === "not-found" ||
@@ -79,15 +60,22 @@ function RoomView({ code }: { code: string }) {
       />
     );
   }
+  // Show SeatLobby if any seats are empty; show Compass if all 4 are occupied
+  const showSeatLobby = seatAssignments.length < 4;
 
-  // Keep the Lobby up while the Seat proposal connects, and if the server
-  // rejects it. It closes only once a chosen Seat is connected.
-  if (
-    showSeatLobby &&
-    (proposedSeat === undefined ||
-      status.t === "connecting" ||
-      status.t === "seat-taken")
-  ) {
+  // Derive isPenHolder: check if current client holds the Pen
+  const pen = repository.usePen();
+  const isPenHolder = pen.clientId != null && pen.holder === pen.clientId && pen.holder != null;
+
+  // Load device nickname from localStorage; default to empty string
+  const deviceNickname = readDeviceNickname() ?? "";
+
+  // Find the current client's seat assignment (for Compass playerSeat prop)
+  const playerSeat = seatAssignments.find(
+    (assignment) => assignment.clientId === pen.clientId
+  )?.seat;
+
+  if (showSeatLobby) {
     const occupiedSeats = seatAssignments.map((assignment) => ({
       seat: assignment.seat,
       nickname:
@@ -97,11 +85,19 @@ function RoomView({ code }: { code: string }) {
 
     return (
       <SeatLobby
+        code={code}
         occupiedSeats={occupiedSeats}
+        deviceNickname={deviceNickname}
+        isPenHolder={isPenHolder}
         error={seatError}
         onSeatSelected={(seat: Wind) => {
           setSeatError(null);
           setProposedSeat(seat);
+        }}
+        onGameReady={() => {
+          void navigate(`/room/${code}`, {
+            state: { created },
+          });
         }}
       />
     );
@@ -112,6 +108,7 @@ function RoomView({ code }: { code: string }) {
       <Compass
         gameId={`room:${code}`}
         roomCode={code}
+        playerSeat={playerSeat}
         initialShare={created}
         onLeave={() => {
           repository.close();

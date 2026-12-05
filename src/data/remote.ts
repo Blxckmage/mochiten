@@ -368,8 +368,6 @@ export function remoteRepository(code: string, proposedSeat?: Wind): RoomReposit
     usePresence: () => useSyncExternalStore(subscribe, () => presence),
     getSeats: () => seatAssignments,
     useSeats: () => useSyncExternalStore(subscribe, () => seatAssignments),
-    getSeat: (clientId: string): SeatAssignment | null =>
-      seatAssignments.find((entry) => entry.clientId === clientId) ?? null,
     async acquirePen(): Promise<PenResult> {
       releaseOnGrant = false;
       const result = penReply(

@@ -19,3 +19,11 @@ export function writeDeviceSeat(seat: string | null): void {
   }
   globalThis.localStorage?.setItem(SEAT_STORAGE_KEY, seat.trim());
 }
+
+export function isValidWind(value: string): value is "1" | "2" | "3" | "4" {
+  return value === "1" || value === "2" || value === "3" || value === "4";
+}
+
+export function clearDeviceSeat(): void {
+  globalThis.localStorage?.removeItem(SEAT_STORAGE_KEY);
+}

@@ -110,7 +110,13 @@
     "submit": "",
     "tsumo": "",
     "west": "",
-    "white": ""
+    "white": "",
+    "windSymbol": {
+      "east": "東",
+      "south": "南",
+      "west": "西",
+      "north": "北"
+    }
   },
   "compass": {
     "abort": "",
@@ -179,7 +185,16 @@
     "occupiedBy": "",
     "free": "",
     "seatSelectionFailed": "",
-    "seatTaken": ""
+    "seatTaken": "",
+    "allSeatsOccupied": "",
+    "roomCode": "",
+    "copyCode": "",
+    "joinProgress": "",
+    "youAre": "",
+    "gameReady": "",
+    "waitingForPlayers": "",
+    "startGame": "",
+    "hostWillStart": ""
   },
   "pen": {
     "heldBy": "",

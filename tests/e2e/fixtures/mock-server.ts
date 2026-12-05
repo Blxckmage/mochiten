@@ -106,14 +106,15 @@ export class MockWebSocket extends EventTarget {
         pen: null,
       });
 
-      // Send seat assignments
-      for (const seat of this.state.occupiedSeats) {
-        this.sendMessage({
-          t: 'seatAssignments',
-          clientId,
-          seat,
-        });
-      }
+      // Send seat assignments as array
+      const seatAssignments = Array.from(this.state.occupiedSeats).map((seat) => ({
+        clientId,
+        seat,
+      }));
+      this.sendMessage({
+        t: 'seats',
+        seats: seatAssignments,
+      });
     }
   }
 
@@ -205,11 +206,13 @@ export class BrowserMockServer {
                 }),
               }));
 
-              for (const seat of stateSnapshot.occupiedSeats) {
-                this.onmessage?.(new MessageEvent('message', {
-                  data: JSON.stringify({ t: 'seatAssignments', clientId, seat }),
-                }));
-              }
+              const seatAssignments = Array.from(stateSnapshot.occupiedSeats).map((seat) => ({
+                clientId,
+                seat,
+              }));
+              this.onmessage?.(new MessageEvent('message', {
+                data: JSON.stringify({ t: 'seats', seats: seatAssignments }),
+              }));
             }
           }, 50);
         }
